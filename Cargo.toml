@@ -15,7 +15,7 @@ publish = false
 
 [package.metadata.game]
 title = "Voidstrike"
-description = "A roguelite space shooter: three ships, 25 waves, five bosses, and weapons to fuse, drawn and heard like an old arcade machine."
+description = "A roguelite space shooter: seven ships, 25 waves, five bosses, and weapons to fuse, drawn and heard like an old arcade machine."
 tags = ["Roguelite", "Pixel Art", "Space"]
 
 [[package.metadata.android.uses_permission]]
