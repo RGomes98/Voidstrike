@@ -11,14 +11,12 @@ jobs:
   linux:
     name: Build for Linux
     runs-on: ubuntu-latest
-    # Built against Debian 11's glibc 2.31, so the binary also runs on older distributions.
-    container: debian:bullseye
+    # Built against AlmaLinux 8's glibc 2.28, so the binary also runs on older distributions.
+    container: almalinux:8
 
     steps:
       - name: Install Build Deps
-        run: |
-          apt-get update
-          apt-get install -y curl ca-certificates build-essential pkg-config libasound2-dev binutils
+        run: dnf install -y curl gcc pkgconf-pkg-config alsa-lib-devel binutils tar
 
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -37,7 +35,7 @@ jobs:
         run: |
           newest=$(objdump -T target/x86_64-unknown-linux-gnu/release/voidstrike | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1)
           echo "needs $newest"
-          [ "$(printf '%s\nGLIBC_2.31\n' "$newest" | sort -V | tail -1)" = "GLIBC_2.31" ]
+          [ "$(printf '%s\nGLIBC_2.28\n' "$newest" | sort -V | tail -1)" = "GLIBC_2.28" ]
 
       - name: Package
         run: |
