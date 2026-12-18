@@ -1,0 +1,82 @@
+name: Deploy to the Showcase
+
+on:
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build WASM & Sync to Frontend
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Game Code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        run: rustup show
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+
+      - name: Build WASM
+        run: wasm-pack build . --target web --out-dir dist/voidstrike
+
+      - name: Describe the Game
+        run: |
+          python3 - <<'PY'
+          import json, tomllib
+          meta = tomllib.load(open('Cargo.toml', 'rb'))['package']['metadata']['game']
+          game = {
+              'id': 'voidstrike',
+              'title': meta['title'],
+              'description': meta['description'],
+              'tags': meta.get('tags', []),
+              'version': '${{ github.sha }}'[:16],
+          }
+          json.dump(game, open('dist/game.json', 'w'), indent=2)
+          PY
+
+      - name: Checkout Frontend Repository
+        uses: actions/checkout@v4
+        with:
+          repository: Redixel-Team/RedixelWeb
+          token: ${{ secrets.FRONTEND_DEPLOY_TOKEN }}
+          path: frontend-repo
+
+      - name: Copy Artifacts and Commit
+        run: |
+          mkdir -p frontend-repo/public/static/voidstrike
+          rsync -a --delete --exclude .gitignore dist/voidstrike/ frontend-repo/public/static/voidstrike/
+
+          python3 - <<'PY'
+          import json, os
+          path = 'frontend-repo/public/static/games_external.json'
+          games = json.load(open(path)) if os.path.exists(path) else []
+          game = json.load(open('dist/game.json'))
+          games = [g for g in games if g['id'] != game['id']] + [game]
+          with open(path, 'w') as f:
+              json.dump(games, f, indent=2)
+              f.write('\n')
+          PY
+
+          cd frontend-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ -n "$(git status --porcelain)" ]; then
+            git add public/static/
+            git commit -m "chore(voidstrike): sync the game's web build"
+            for attempt in 1 2 3; do
+              git push origin main && break
+              git pull --rebase origin main
+            done
+          fi

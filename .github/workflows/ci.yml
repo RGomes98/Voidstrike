@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+  schedule:
+    # Once a week, against the newest engine, to hear early when it breaks the game.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Format, Lint & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Build Against the Newest Engine
+        if: github.event_name == 'schedule'
+        run: |
+          sed -i 's|tag = "v[0-9.]*"|branch = "main"|' Cargo.toml
+          cargo update -p redixel
+
+      - name: Install Linux Graphics & Audio Deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-0 xvfb mesa-vulkan-drivers libasound2-dev
+
+      - name: Setup Rust
+        run: |
+          rustup show
+          rustup toolchain install nightly --profile minimal --component rustfmt
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      # rustfmt.toml uses nightly-only options (import grouping, field alignment)
+      - name: Verify Formatting (rustfmt)
+        run: cargo +nightly fmt -- --check
+
+      - name: Lint (Clippy)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Lint for the Web (Clippy)
+        run: cargo clippy --target wasm32-unknown-unknown -- -D warnings
+
+      - name: Run Tests
+        run: xvfb-run --auto-servernum cargo test
+        env:
+          WGPU_BACKEND: vulkan

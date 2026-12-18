@@ -1,6 +1,5 @@
 /target
 /dist
 /pkg
-/.cargo/config.toml
 __pycache__/
 /tools/
