@@ -34,8 +34,8 @@ orientation = "sensorLandscape"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-# Internal crates
-redixel = { path = "../../crates/redixel", features = ["audio", "net"] }
+# Engine
+redixel = { git = "https://github.com/Redixel-Team/Redixel", tag = "v0.7.0", features = ["audio", "net"] }
 
 # External crates
 log = "0.4"
