@@ -8,14 +8,20 @@ use redixel::prelude::{GameContext, KeyCode, NetConfig, NoOpNetwork, launch_para
 use super::{Phase, Voidstrike};
 use crate::{
     audio::Sfx,
-    cards::Table,
     game::{Action, MENU_LOCK, TREE_LOCK},
-    link::{Guest, Host, Link, Seat, turned},
-    menu::{self, Menu, Pick},
-    net::{CREW, PORT, PROTOCOL, SNAPSHOT_EVERY, Stage, ToCrew, ToHost},
-    sector::Sector,
-    ship::Ship,
-    upgrade::{Loadout, LoadoutState},
+    net::{
+        CREW, PORT, PROTOCOL, SNAPSHOT_EVERY, Stage, ToCrew, ToHost,
+        link::{Guest, Host, Link, Seat, turned},
+    },
+    run::{
+        sector::Sector,
+        upgrade::{Loadout, LoadoutState},
+    },
+    ships::ship::Ship,
+    ui::{
+        cards::Table,
+        menu::{self, Menu, Pick},
+    },
     world::{Player, PlayerInput, RunMode, Stats, World},
 };
 
@@ -476,7 +482,7 @@ impl Voidstrike {
     pub(super) fn deal_crew(&mut self, ctx: &mut dyn GameContext<Action>) {
         let seats: usize = self.host_link().map_or(0, |h: &mut Host| h.seats.len());
         for seat in 1..seats {
-            let cards: Vec<crate::deck::Card> = self.world.deal(seat);
+            let cards: Vec<crate::run::deck::Card> = self.world.deal(seat);
             if let Some(Link::Host(host)) = &mut self.link {
                 host.seats[seat].hand = cards.clone();
                 let relics: bool = self.world.relic_due;
@@ -490,7 +496,7 @@ impl Voidstrike {
     pub(super) fn open_shops(&mut self, ctx: &mut dyn GameContext<Action>) {
         let seats: usize = self.host_link().map_or(0, |h: &mut Host| h.seats.len());
         for seat in 1..seats {
-            let wares: Vec<crate::stop::Ware> = self.world.wares(seat);
+            let wares: Vec<crate::run::stop::Ware> = self.world.wares(seat);
             if let Some(Link::Host(host)) = &mut self.link {
                 host.seats[seat].wares = wares.iter().copied().map(Some).collect();
                 host.send(ctx.network(), seat, &ToCrew::Shop(wares));
@@ -508,7 +514,7 @@ impl Voidstrike {
         for (seat, message) in inbox {
             match message {
                 ToHost::Pick(index) => {
-                    let card: Option<crate::deck::Card> = host.seats[seat].hand.get(index).copied();
+                    let card: Option<crate::run::deck::Card> = host.seats[seat].hand.get(index).copied();
                     host.seats[seat].hand.clear();
                     if let Some(card) = card {
                         self.world.play(seat, card);
@@ -522,7 +528,7 @@ impl Voidstrike {
                     changed |= self.world.take_relic(seat, relic);
                 }
                 ToHost::Buy(index) => {
-                    let ware: Option<crate::stop::Ware> = host.seats[seat].take_ware(index);
+                    let ware: Option<crate::run::stop::Ware> = host.seats[seat].take_ware(index);
                     if let Some(ware) = ware {
                         changed |= self.world.buy(seat, ware);
                     }
@@ -588,8 +594,9 @@ impl Voidstrike {
                 }
             }
             ToCrew::Wave(state) => {
-                let sector =
-                    |w: &World| -> Option<u64> { w.voyage.as_ref().map(|v: &crate::sector::Voyage| v.sector.seed) };
+                let sector = |w: &World| -> Option<u64> {
+                    w.voyage.as_ref().map(|v: &crate::run::sector::Voyage| v.sector.seed)
+                };
                 let before: Option<u64> = sector(&self.world);
                 self.world.lay_out(&state);
                 let moved: bool = before.is_some() && sector(&self.world) != before;
@@ -614,8 +621,8 @@ impl Voidstrike {
                 }
                 phase
             }
-            ToCrew::Stop(crate::stop::Stop::Altar) => {
-                let relics: Vec<crate::relic::Relic> = self.world.relics_for(self.me);
+            ToCrew::Stop(crate::run::stop::Stop::Altar) => {
+                let relics: Vec<crate::run::relic::Relic> = self.world.relics_for(self.me);
                 Phase::relics(relics)
             }
             ToCrew::Stop(_) => phase,
@@ -733,7 +740,7 @@ impl Voidstrike {
     }
 
     /// Tells the crew where the way on stopped, on the host.
-    pub(super) fn tell_stop(&self, ctx: &mut dyn GameContext<Action>, stop: crate::stop::Stop) {
+    pub(super) fn tell_stop(&self, ctx: &mut dyn GameContext<Action>, stop: crate::run::stop::Stop) {
         if self.hosting() {
             self.tell(ctx, &ToCrew::Stop(stop));
         }
@@ -744,12 +751,12 @@ impl Voidstrike {
         self.ask(ctx, &ToHost::Buy(index));
     }
 
-    pub(super) fn ask_relic(&mut self, ctx: &mut dyn GameContext<Action>, relic: crate::relic::Relic) {
+    pub(super) fn ask_relic(&mut self, ctx: &mut dyn GameContext<Action>, relic: crate::run::relic::Relic) {
         self.ask(ctx, &ToHost::Relic(relic));
     }
 
     /// Spends a point, here and on the host.
-    pub(super) fn ask_upgrade(&mut self, ctx: &mut dyn GameContext<Action>, upgrade: crate::upgrade::Upgrade) {
+    pub(super) fn ask_upgrade(&mut self, ctx: &mut dyn GameContext<Action>, upgrade: crate::run::upgrade::Upgrade) {
         self.ask(ctx, &ToHost::Take(upgrade));
     }
 
@@ -846,7 +853,7 @@ impl Voidstrike {
                         player.jolt = 0.0;
                     }
                 }
-                let fx: Vec<crate::effects::Fx> = self.world.fx.take_recorded();
+                let fx: Vec<crate::gfx::effects::Fx> = self.world.fx.take_recorded();
                 if !fx.is_empty() || !self.heard.is_empty() {
                     let cues: Vec<crate::world::Cue> = std::mem::take(&mut self.heard);
                     host.broadcast(ctx.network(), &ToCrew::Events { cues, fx });

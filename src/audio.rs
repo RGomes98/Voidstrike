@@ -2,9 +2,9 @@ use redixel::prelude::{GameContext, MusicOptions, SoundId};
 
 use crate::{
     common::BOSS_EVERY,
-    enemy::{Enemy, WaveEvent},
+    foes::enemy::{Enemy, WaveEvent},
     game::Action,
-    weapon::WeaponType,
+    ships::weapon::WeaponType,
     world::{Cue, World},
 };
 
@@ -438,7 +438,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        enemy::EnemyKind,
+        foes::enemy::EnemyKind,
         world::{
             Player,
             tests::{add_enemy, empty_world},
@@ -475,7 +475,7 @@ mod tests {
             heard
         };
         let known: Vec<Track> = tracks(empty_world());
-        let beyond: Vec<Track> = tracks(World::beyond(1, crate::ship::Ship::Vanguard));
+        let beyond: Vec<Track> = tracks(World::beyond(1, crate::ships::ship::Ship::Vanguard));
         assert_eq!(known, vec![Track::BattleA, Track::BattleB, Track::Boss]);
         assert_eq!(beyond, vec![Track::BeyondA, Track::BeyondB, Track::BeyondBoss]);
         for track in known.into_iter().chain(beyond).chain([Track::Title, Track::Map]) {
@@ -515,7 +515,8 @@ mod tests {
 
     #[test]
     fn each_ship_of_a_crew_hears_its_own_fight() {
-        let mut world: World = World::crew(1, &[crate::ship::Ship::Vanguard, crate::ship::Ship::Phantom], 1);
+        let mut world: World =
+            World::crew(1, &[crate::ships::ship::Ship::Vanguard, crate::ships::ship::Ship::Phantom], 1);
         world.enemies.clear();
         world.players[1].pos = world.players[0].pos + Vec2::X * 2000.0;
         let near: Vec2 = world.players[0].pos;
