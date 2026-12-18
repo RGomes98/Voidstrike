@@ -1,0 +1,177 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Build for Linux
+    runs-on: ubuntu-latest
+    # Built against Debian 11's glibc 2.31, so the binary also runs on older distributions.
+    container: debian:bullseye
+
+    steps:
+      - name: Install Build Deps
+        run: |
+          apt-get update
+          apt-get install -y curl ca-certificates build-essential pkg-config libasound2-dev binutils
+
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          rustup toolchain install
+          cargo build --release --locked --target x86_64-unknown-linux-gnu
+
+      - name: Check the Newest glibc It Needs
+        run: |
+          newest=$(objdump -T target/x86_64-unknown-linux-gnu/release/voidstrike | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1)
+          echo "needs $newest"
+          [ "$(printf '%s\nGLIBC_2.31\n' "$newest" | sort -V | tail -1)" = "GLIBC_2.31" ]
+
+      - name: Package
+        run: |
+          name="voidstrike-${GITHUB_REF_NAME}-linux-x86_64"
+          mkdir "$name"
+          cp target/x86_64-unknown-linux-gnu/release/voidstrike "$name/"
+          cp -r config LICENSE LICENSE-ASSETS "$name/"
+          tar czf "$name.tar.gz" "$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: voidstrike-*.tar.gz
+
+  windows:
+    name: Build for Windows
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          rustup toolchain install
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "voidstrike-$env:GITHUB_REF_NAME-windows-x86_64"
+          New-Item -ItemType Directory $name | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/voidstrike.exe $name
+          Copy-Item -Recurse config, LICENSE, LICENSE-ASSETS $name
+          Compress-Archive $name "$name.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: voidstrike-*.zip
+
+  macos:
+    name: Build for macOS (${{ matrix.arch }})
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+          - arch: x86_64
+            target: x86_64-apple-darwin
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+          cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package
+        run: |
+          name="voidstrike-${GITHUB_REF_NAME}-macos-${{ matrix.arch }}"
+          mkdir "$name"
+          cp target/${{ matrix.target }}/release/voidstrike "$name/"
+          cp -r config LICENSE LICENSE-ASSETS "$name/"
+          tar czf "$name.tar.gz" "$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: voidstrike-*.tar.gz
+
+  android:
+    name: Build for Android
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+
+      - name: Install cargo-apk
+        run: cargo install cargo-apk
+
+      - name: Install Android Platform 30
+        run: echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-30"
+
+      - name: Configure NDK C Toolchain
+        run: |
+          NDK_BIN="$(find "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt" -maxdepth 1 -type d -name '*-x86_64')/bin"
+          echo "$NDK_BIN" >> "$GITHUB_PATH"
+          echo "CC_aarch64_linux_android=$NDK_BIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$NDK_BIN/llvm-ar" >> "$GITHUB_ENV"
+
+      # Signed with the same key every release, so a new one installs over the old.
+      - name: Restore the Signing Key
+        run: echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+
+      - name: Build
+        run: cargo apk build --release --lib --target aarch64-linux-android
+        env:
+          CARGO_APK_RELEASE_KEYSTORE: ${{ runner.temp }}/release.jks
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+
+      - name: Package
+        run: cp target/release/apk/voidstrike.apk "voidstrike-${GITHUB_REF_NAME}-android-arm64.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64
+          path: voidstrike-*.apk
+
+  publish:
+    name: Publish the Release
+    needs: [linux, windows, macos, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - name: Create the Release
+        run: gh release create "$GITHUB_REF_NAME" voidstrike-* --repo "$GITHUB_REPOSITORY" --title "Voidstrike $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -55,7 +55,7 @@ jobs:
       - name: Copy Artifacts and Commit
         run: |
           mkdir -p frontend-repo/public/static/voidstrike
-          rsync -a --delete --exclude .gitignore dist/voidstrike/ frontend-repo/public/static/voidstrike/
+          rsync -a --delete --exclude .gitignore --exclude README.md dist/voidstrike/ frontend-repo/public/static/voidstrike/
 
           python3 - <<'PY'
           import json, os
