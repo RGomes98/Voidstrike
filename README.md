@@ -37,8 +37,7 @@ This rewrites `Cargo.lock` to the local engine; restore it with
 | `src/`    | The game                                                          |
 | `assets/` | What the game loads: the sprite atlases and the audio             |
 | `config/` | The desktop configuration                                         |
-| `tools/`  | Where the art, music and sound come from, and the capture and balance tools |
-| `docs/`   | How to use the tools, and how the game is designed                |
+| `docs/`   | How the game is designed                                          |
 
 ## License
 
