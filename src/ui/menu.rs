@@ -499,8 +499,8 @@ pub fn draw_paused(canvas: &mut Canvas, bounds: Bounds, menu: &Menu, voyage: Opt
     }
 }
 
-pub const OPTIONS_COUNT: usize = 10;
-pub const OPTIONS_TOP: f32 = 270.0;
+pub const OPTIONS_COUNT: usize = 11;
+pub const OPTIONS_TOP: f32 = 231.0;
 
 /// The frame rates the options menu limits the game to, besides no limit at all.
 const LIMITS: [u32; 7] = [60, 75, 100, 120, 144, 165, 240];
@@ -526,6 +526,7 @@ pub struct OptionsView {
     pub effects:   f32,
     pub shake:     bool,
     pub scanlines: bool,
+    pub light:     bool,
     pub numbers:   bool,
     pub small:     bool,
     pub full:      bool,
@@ -541,6 +542,7 @@ pub fn draw_options(canvas: &mut Canvas, bounds: Bounds, menu: &Menu, options: &
         percent("EFFECTS", options.effects),
         switch("SCREEN SHAKE", options.shake),
         switch("SCANLINES", options.scanlines),
+        switch("LIGHTING", options.light),
         switch("DAMAGE NUMBERS", options.numbers),
         format!("HUD SIZE: {}", if options.small { "SMALL" } else { "NORMAL" }),
         switch("FULLSCREEN", options.full),
@@ -554,7 +556,7 @@ pub fn draw_options(canvas: &mut Canvas, bounds: Bounds, menu: &Menu, options: &
     ];
 
     draw_overlay(canvas, bounds, 0.88);
-    Headline::new("OPTIONS", 186.0, Style::Large, BLUE).draw(canvas, f32::MAX, time);
+    Headline::new("OPTIONS", 147.0, Style::Large, BLUE).draw(canvas, f32::MAX, time);
     let labels: [&str; OPTIONS_COUNT] = std::array::from_fn(|i: usize| items[i].as_str());
     draw_list(canvas, &labels, OPTIONS_TOP, menu.selected);
     canvas.text_centered("A AND D, OR CLICK, TO CHANGE", MID, 672.0, Style::Fine, DIM);

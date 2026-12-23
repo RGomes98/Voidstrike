@@ -8,7 +8,10 @@ use redixel::prelude::{Color, Vec2};
 use crate::{
     common::{PIXEL, Rgb, from_angle, opaque},
     foes::enemy::EnemyKind,
-    gfx::art::{Art, Sprite},
+    gfx::{
+        art::{Art, Sprite},
+        light::{Lamp, Shine},
+    },
     ships::ship::Ship,
     ui::{font::Style, view::Canvas},
     world::pace::Paces,
@@ -108,6 +111,18 @@ struct Wave {
     keeps:    bool,
 }
 
+impl Wave {
+    /// How much of it is gone, from 0 to 1.
+    fn spent(&self) -> f32 {
+        1.0 - self.life / self.max_life
+    }
+
+    /// How far out its front is.
+    fn front(&self) -> f32 {
+        self.radius * (1.0 - (1.0 - self.spent()).powi(3))
+    }
+}
+
 /// Lightning come down from the sky onto `pos`, out of `top`, striking a few
 /// times over before it is gone.
 struct SkyBolt {
@@ -150,6 +165,8 @@ pub const CREST_STEP: f32 = 54.0;
 const SMALL_WAVE: f32 = 160.0;
 const SMALL_SHRINK: (f32, f32) = (0.65, 0.75);
 const ECHO: f32 = 0.93;
+/// How far past its front a shockwave lights things up.
+const WAVE_SPILL: f32 = 80.0;
 const POPUP_LIFE: f32 = 0.7;
 const FLASH_LIFE: f32 = 0.06;
 
@@ -1288,6 +1305,50 @@ impl Effects {
         }
     }
 
+    /// Adds what of all this shines to `lamps`, the newest shockwaves first.
+    pub fn shine(&self, lamps: &mut Vec<Lamp>) {
+        for wave in self.waves.iter().rev() {
+            let left: f32 = (1.0 - wave.spent()).powi(2);
+            lamps.push(Lamp {
+                pos:   wave.pos,
+                color: opaque(wave.color),
+                shine: Shine {
+                    reach: wave.front() + WAVE_SPILL,
+                    power: 0.9 * left,
+                    glow:  0.05 * left,
+                },
+                casts: wave.radius >= SMALL_WAVE,
+            });
+        }
+
+        let mut put = |pos: Vec2, color: Color, (reach, power, glow): (f32, f32, f32)| {
+            lamps.push(Lamp {
+                pos,
+                color,
+                shine: Shine { reach, power, glow },
+                casts: false,
+            });
+        };
+        for flash in &self.flashes {
+            put(flash.pos, flash.color, (80.0 + 4.0 * flash.radius, 0.8, 0.05));
+        }
+        for ball in self.smoke.iter().filter(|s: &&Smoke| s.glows) {
+            let left: f32 = ball.life / ball.max_life;
+            let hue: Color = cooled(left * 0.8, ball.color).with_alpha(1.0);
+            put(ball.pos, hue, (60.0 + 5.0 * ball.radius, 0.4 * left, 0.02 * left));
+        }
+        for strike in &self.strikes {
+            let left: f32 = (strike.life / SKY_LIFE).powi(2);
+            put(strike.pos, strike.color, (340.0, left, 0.06 * left));
+        }
+        for beam in &self.beams {
+            let left: f32 = beam.life / BEAM_LIFE;
+            for along in [0.0, 0.5, 1.0] {
+                put(beam.from.lerp(beam.to, along), beam.color, (110.0, 0.6 * left, 0.03 * left));
+            }
+        }
+    }
+
     /// Draws everything that is light, to be added to what is behind.
     pub fn draw_lights(&self, canvas: &mut Canvas, art: &Art, ship: Ship) {
         self.draw_strikes(canvas, art);
@@ -1487,8 +1548,7 @@ pub fn draw_puff(canvas: &mut Canvas, (pos, radius): (Vec2, f32), color: Color, 
 /// it, its crests flickering as the front cools from white through its color to
 /// a darker one.
 fn draw_wave(canvas: &mut Canvas, art: &Art, wave: &Wave) {
-    let spent: f32 = 1.0 - wave.life / wave.max_life;
-    let reach: f32 = wave.radius * (1.0 - (1.0 - spent).powi(3));
+    let (spent, reach): (f32, f32) = (wave.spent(), wave.front());
     let left: f32 = (1.0 - spent).powf(0.7);
     let look: usize = (spent * 14.0) as usize;
     let heat: Color = cooling(wave.color, spent);

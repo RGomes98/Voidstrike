@@ -3,7 +3,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use redixel::prelude::{Blend, Camera2d, Color, GameContext, InternalResolution, Layer, ScaleMode, Vec2};
+use redixel::prelude::{Blend, Camera2d, Color, GameContext, InternalResolution, Layer, Rect, ScaleMode, Vec2};
 
 use crate::{
     common::{ARENA_SIZE, PIXEL, RESOLUTION, VIEW_SIZE, from_angle},
@@ -321,6 +321,11 @@ impl<'a> Canvas<'a> {
     /// Draws a rectangle from its top-left corner.
     pub fn rect(&mut self, pos: Vec2, size: Vec2, color: Color) {
         self.ctx.draw_rect(pos, size, color);
+    }
+
+    /// Draws many rectangles at once.
+    pub fn rects(&mut self, rects: &[Rect]) {
+        self.ctx.draw_rects(rects);
     }
 
     /// Draws the outline of a rectangle, one pixel thick, just inside it.

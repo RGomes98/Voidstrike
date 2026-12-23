@@ -19,6 +19,7 @@ use crate::{
         art::{Art, Place, Sprite},
         dial,
         effects::CREST_STEP,
+        light::Lightmap,
     },
     run::{relic::Relic, sector::Rule, upgrade::Upgrade},
     ships::{
@@ -66,7 +67,6 @@ const FENCE_STEP: f32 = 4.0 * PIXEL;
 const BEYOND_SHADE: f32 = 0.35;
 const BEYOND_REVEAL: f32 = 2.0 * FENCE_REVEAL;
 
-/// How dark it gets out of the ship's sight.
 /// How dark a boss's smog makes everything round a ship inside it, how wide
 /// the clearing about the ship stays, and how far in the smog is at its thickest.
 const SMOG_MURK: Color = Color::rgba(0.013, 0.038, 0.013, 0.25);
@@ -91,7 +91,8 @@ const PULL_STRETCH: (f32, f32) = (8.0, 240.0);
 const PULL_BENDS: usize = 8;
 const PULL_PACE: (f32, f32) = (0.35, 0.7);
 const PULL_RAMP: f32 = 0.4;
-const DARKEST: f32 = 246.0 / 255.0;
+/// How dark it gets out of the ship's sight.
+pub const DARKEST: f32 = 246.0 / 255.0;
 
 /// How big a glow, a ball of energy, a lick of fire and a portal usually are.
 const GLOW_SIZE: f32 = 33.0 * PIXEL;
@@ -117,11 +118,11 @@ const STEP_TIME: f32 = 0.2;
 
 /// Draws the map and everything on it, as seen through a `view` that shows
 /// `visible` of it. Lights share one run of additive draws under the ships and
-/// another over them.
+/// another over them. `light` darkens and colors all that does not shine by itself.
 pub fn draw_world(
     world: &World,
     canvas: &mut Canvas,
-    (art, clocks): (&Art, &Clocks),
+    (art, clocks, light): (&Art, &Clocks, &Lightmap),
     view: Camera2d,
     visible: Vec2,
     me: usize,
@@ -237,8 +238,12 @@ pub fn draw_world(
         canvas.rect(view.position - visible, visible * 2.0, SMOG_MURK.with_alpha(SMOG_MURK.a * murk));
         draw_veil(canvas, art, ship, (view, visible), (SMOG_CLEARING, murk));
     }
-    if dark {
+    if light.on {
+        light.draw(canvas);
+    } else if dark {
         draw_darkness(canvas, art, world.players[me].pos, view, visible);
+    }
+    if dark {
         draw_lights(world, canvas, (art, clocks), me);
         draw_eyes(world, canvas);
     }

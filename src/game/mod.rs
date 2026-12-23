@@ -8,7 +8,7 @@ use crate::{
     audio::{Audio, Sfx, Track},
     common::{PIXEL, Rgb},
     foes::enemy::WaveEvent,
-    gfx::{art::Art, render},
+    gfx::{art::Art, light::Lightmap, render},
     net::{Stage, link::Link},
     run::{
         beyond,
@@ -274,6 +274,7 @@ pub struct Voidstrike {
     fps_limit:  Option<u32>,
     slowed:     bool,
     clocks:     render::Clocks,
+    light:      Lightmap,
     art:        Option<Art>,
     audio:      Option<Audio>,
     wheel_rest: f32,
@@ -303,6 +304,7 @@ impl Voidstrike {
             fps_limit:  None,
             slowed:     false,
             clocks:     render::Clocks::default(),
+            light:      Lightmap::new(),
             art:        None,
             audio:      None,
             wheel_rest: 0.0,
@@ -1023,20 +1025,21 @@ impl Voidstrike {
                 1 => Self::turn_volume(ctx, AudioChannel::Sfx, pick.step),
                 2 => self.shake = !self.shake,
                 3 => self.scanlines = !self.scanlines,
-                4 => self.numbers = !self.numbers,
-                5 => {
+                4 => self.light.on = !self.light.on,
+                5 => self.numbers = !self.numbers,
+                6 => {
                     set_small_interface(!small_interface());
                 }
-                6 => {
+                7 => {
                     let on: bool = ctx.fullscreen();
                     ctx.set_fullscreen(!on);
                 }
-                7 => {
+                8 => {
                     let on: bool = ctx.vsync();
                     ctx.set_vsync(!on);
                 }
-                8 if !ctx.vsync() => self.fps_limit = menu::turn_limit(self.fps_limit, pick.step),
-                8 => {}
+                9 if !ctx.vsync() => self.fps_limit = menu::turn_limit(self.fps_limit, pick.step),
+                9 => {}
                 _ if pick.pressed => return *under,
                 _ => {}
             }
@@ -1319,6 +1322,7 @@ impl Game for Voidstrike {
                 effects:   ctx.channel_volume(AudioChannel::Sfx),
                 shake:     self.shake,
                 scanlines: self.scanlines,
+                light:     self.light.on,
                 numbers:   self.numbers,
                 small:     small_interface(),
                 full:      ctx.fullscreen(),
@@ -1332,12 +1336,21 @@ impl Game for Voidstrike {
             Vec2::ZERO
         };
         let view: Camera2d = self.camera.shaken_view(surface, shake);
+        let dt: f32 = ctx.delta_time() as f32;
+        self.light.step(world, (view.position, visible_size(surface)), dt);
 
         ctx.clear_color(Color::BLACK);
         let aim: Option<Vec2> = self.read_input(ctx).aim;
         let on_target: bool = aim.is_some_and(|pos: Vec2| world.enemy_at(pos));
         let mut canvas: Canvas = Canvas::new(ctx, &art.font);
-        render::draw_world(world, &mut canvas, (art, &self.clocks), view, visible_size(surface), self.me);
+        render::draw_world(
+            world,
+            &mut canvas,
+            (art, &self.clocks, &self.light),
+            view,
+            visible_size(surface),
+            self.me,
+        );
 
         hud::set_up_layers(&mut canvas, ui_camera(surface));
         hud::draw_hurt(&mut canvas, world, frame.bounds, self.me);
