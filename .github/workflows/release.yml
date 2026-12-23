@@ -165,11 +165,20 @@ jobs:
       contents: write
 
     steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
 
+      # The notes are this version's section of CHANGELOG.md, which has to have one.
+      - name: Take the Notes From the Changelog
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## \[/ { on = index($0, "[" v "]") > 0; next } /^\[[0-9.]+\]: / { on = 0 } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
+
       - name: Create the Release
-        run: gh release create "$GITHUB_REF_NAME" voidstrike-* --repo "$GITHUB_REPOSITORY" --title "Voidstrike $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" voidstrike-* --repo "$GITHUB_REPOSITORY" --title "Voidstrike $GITHUB_REF_NAME" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
