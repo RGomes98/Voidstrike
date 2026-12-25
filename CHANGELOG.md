@@ -8,8 +8,15 @@ and the game follows [Semantic Versioning](https://semver.org/): while it is in
 
 ## [0.3.0]
 
+### Added
+
+- **Co-op:** the host's lobby shows a code beside the address, and whoever joins by address types it too, so nobody else on the network can pass for the host.
+- **Co-op:** the join screen has keys for the letters of the code, and a button to go back.
+
 ### Changed
 
+- **Co-op:** when joining by address fails, you stay on the join screen with what you typed, and it tells a wrong code from a host that did not answer.
+- **Co-op:** in the browser, where joining takes the host's invite, the join screen says so instead of asking for an address.
 - **Downloads:** a release only comes out when its name, the game's own version and its notes here agree.
 
 ### Fixed
@@ -17,6 +24,8 @@ and the game follows [Semantic Versioning](https://semver.org/): while it is in
 - **Co-op:** a broken message from a guest's game can no longer leave their ship stuck for the rest of the run.
 - **Co-op:** no broken message, from a guest's game or from the host's, can crash or freeze the game of whoever gets it.
 - **Co-op:** the whole crew, and not only the host, sees a Burster blink before it blows up, and beams bend the way they really do where time runs slow.
+- **Co-op:** a guest whose game stops answering, or sends far too much, no longer slows down or crashes the host's.
+- **Co-op:** an invite works for guests whose clock is up to a day behind the host's.
 
 ## [0.2.0]
 

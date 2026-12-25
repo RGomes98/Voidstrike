@@ -75,7 +75,8 @@ Some come guarded, behind generators, eggs, armor or a mirror, and the game tell
 
 <img src="docs/media/coop.webp" alt="Sentinel, Lamprey, Bulwark and Chrono fighting one wave together" width="100%">
 
-Host a game or join one by address.
+Host a game, or join one with the address and the code its host sees.
+From a browser, scan the QR code the host shows instead.
 Every ship in a crew is a different one.
 Online play works between the desktop and the browser.
 
