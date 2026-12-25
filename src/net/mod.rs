@@ -34,7 +34,7 @@ use crate::{
 pub const PORT: u16 = 5000;
 
 /// Tells this game's builds apart from any other's on the same port.
-pub const PROTOCOL: u64 = 0x564F_4944_5354_5206;
+pub const PROTOCOL: u64 = 0x564F_4944_5354_5207;
 
 /// How many ships can fly together.
 pub const CREW: usize = 4;
@@ -300,6 +300,7 @@ pub struct EnemyState {
     pub venom:      f32,
     pub venom_time: f32,
     pub lag:        f32,
+    pub fuse:       Option<f32>,
     pub elite:      bool,
     pub mode:       Mode,
     pub aim:        Point,
@@ -310,6 +311,7 @@ pub struct EnemyState {
     pub dizzy:      f32,
     pub bounce:     f32,
     pub turn:       f32,
+    pub strafe:     f32,
     pub beam_rest:  f32,
     pub cast:       Option<crate::foes::boss::Cast>,
     pub mark:       Point,
@@ -372,6 +374,7 @@ fn enemy_state(e: &Enemy) -> EnemyState {
         venom:      e.venom,
         venom_time: e.venom_time,
         lag:        e.lag,
+        fuse:       e.fuse,
         elite:      e.elite,
         mode:       e.mode,
         aim:        point(e.aim),
@@ -382,6 +385,7 @@ fn enemy_state(e: &Enemy) -> EnemyState {
         dizzy:      e.dizzy,
         bounce:     e.bounce,
         turn:       e.turn,
+        strafe:     e.strafe,
         beam_rest:  e.beam_rest,
         cast:       e.cast,
         mark:       point(e.mark),
@@ -411,6 +415,7 @@ fn restore(state: &EnemyState, old: &mut Vec<Enemy>, wave: u32, rng: &mut crate:
     enemy.venom = state.venom;
     enemy.venom_time = state.venom_time;
     enemy.lag = state.lag;
+    enemy.fuse = state.fuse;
     enemy.elite = state.elite;
     enemy.mode = state.mode;
     enemy.aim = vec(state.aim);
@@ -421,6 +426,7 @@ fn restore(state: &EnemyState, old: &mut Vec<Enemy>, wave: u32, rng: &mut crate:
     enemy.dizzy = state.dizzy;
     enemy.bounce = state.bounce;
     enemy.turn = state.turn;
+    enemy.strafe = state.strafe;
     enemy.beam_rest = state.beam_rest;
     enemy.cast = state.cast;
     enemy.burrow = vec(state.burrow);
@@ -963,6 +969,19 @@ mod tests {
         assert_eq!(replica.bullets.len(), host.bullets.len());
         assert_eq!(replica.bullets[0].color(), host.bullets[0].color());
         assert_eq!(replica.score, host.score);
+    }
+
+    #[test]
+    fn a_crew_member_sees_a_lit_fuse_and_which_way_beams_turn() {
+        let mut host: World = busy_crew(6, 1);
+        let mut burster: Enemy = Enemy::new(900, EnemyKind::Burster, Vec2::ZERO, 6, &mut host.rng);
+        (burster.fuse, burster.strafe) = (Some(0.25), 0.5);
+        host.enemies.push(burster);
+
+        let mut replica: World = replica_of(&host);
+        replica.apply(&unpack(&pack(&host.snapshot())).unwrap());
+        let shown: &Enemy = replica.enemies.iter().find(|e: &&Enemy| e.id == 900).unwrap();
+        assert_eq!((shown.fuse, shown.strafe), (Some(0.25), 0.5));
     }
 
     #[test]
