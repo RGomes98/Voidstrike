@@ -1,0 +1,32 @@
+[workspace]
+
+[package]
+name = "voidstrike-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+voidstrike = { path = ".." }
+
+# The engine, at the tag the game is on
+redixel = { git = "https://github.com/Redixel-Team/Redixel", tag = "v0.7.0" }
+redixel-core = { git = "https://github.com/Redixel-Team/Redixel", tag = "v0.7.0" }
+
+[[bin]]
+name = "to_host"
+path = "fuzz_targets/to_host.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "to_crew"
+path = "fuzz_targets/to_crew.rs"
+test = false
+doc = false
+bench = false
