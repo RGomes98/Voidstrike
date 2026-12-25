@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the game follows [Semantic Versioning](https://semver.org/): while it is in
 0.x, a new feature raises the middle number and a fix the last.
 
+## [0.3.0]
+
+### Changed
+
+- **Downloads:** a release only comes out when its name, the game's own version and its notes here agree.
+
 ## [0.2.0]
 
 ### Added
@@ -29,5 +35,6 @@ The first release.
 - **Co-op:** up to four ships, each a different one, online between the desktop and the browser.
 - **Platforms:** play in the browser, or download it for Windows, macOS, Linux and Android.
 
+[0.3.0]: https://github.com/RGomes98/Voidstrike/releases/tag/v0.3.0
 [0.2.0]: https://github.com/RGomes98/Voidstrike/releases/tag/v0.2.0
 [0.1.0]: https://github.com/RGomes98/Voidstrike/releases/tag/v0.1.0
