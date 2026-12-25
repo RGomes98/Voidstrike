@@ -35,6 +35,10 @@ const ADDRESS_LENGTH: usize = 21;
 /// How long to wait for a host to answer before giving up on it, in seconds.
 const REACH_TIME: f32 = 12.0;
 
+/// The most the host has a crew member hear at once: whatever comes in while no battle
+/// is on waits for the next.
+const MOST_CUES: usize = 256;
+
 /// Where the game runs in a browser. An invite opens it there, with the host to
 /// join.
 const INVITE_PAGE: &str = "https://redixel-web.vercel.app/?play=voidstrike";
@@ -612,6 +616,7 @@ impl Voidstrike {
             }
             ToCrew::Events { cues, fx } => {
                 self.world.cues.extend(cues);
+                self.world.cues.truncate(MOST_CUES);
                 self.world.fx.replay(fx);
                 phase
             }
@@ -654,10 +659,7 @@ impl Voidstrike {
                 phase
             }
             ToCrew::Stats { stats, best_combo } => {
-                for (player, stats) in self.world.players.iter_mut().zip(stats) {
-                    player.stats = stats;
-                }
-                self.world.best_combo = best_combo;
+                self.world.tally(stats, best_combo);
                 phase
             }
             ToCrew::Stage(stage) => self.move_on(stage, phase),

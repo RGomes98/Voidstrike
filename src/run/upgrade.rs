@@ -875,6 +875,10 @@ pub struct Loadout {
     ascents:        [u32; Ascent::ALL.len()],
 }
 
+/// How many times over a tuning or an ascension can be said to have been taken, far
+/// more than anyone gets to.
+const MOST_TIMES: u32 = 100_000;
+
 /// A [`Loadout`] as it crosses the network: its ranks, tunings and ascensions
 /// laid out flat.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -886,6 +890,20 @@ pub struct LoadoutState {
     pub ascents:    Vec<u32>,
     pub relics:     Vec<Relic>,
     pub sacrificed: f32,
+}
+
+impl LoadoutState {
+    /// Whether nothing in it is more than a run could ever add up to.
+    pub fn sound(&self) -> bool {
+        let capped = |(rank, upgrade): (&u32, Upgrade)| -> bool { *rank <= upgrade.info().cap };
+        self.ranks.iter().zip(Upgrade::ALL).all(capped)
+            && self
+                .tunings
+                .iter()
+                .chain(&self.ascents)
+                .all(|times: &u32| *times <= MOST_TIMES)
+            && (0.0..=1.0).contains(&self.sacrificed)
+    }
 }
 
 impl From<&Loadout> for LoadoutState {

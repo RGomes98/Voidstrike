@@ -10,13 +10,13 @@ use serde::{Deserialize, Serialize};
 use crate::{
     common::Rgb,
     foes::{
-        boss::{Cloud, SHELL_FLIGHT, Shell},
+        boss::{Cast, Cloud, SHELL_FLIGHT, Shell},
         enemy::{Enemy, EnemyKind, Guard, Mode},
     },
-    gfx::effects::Fx,
+    gfx::effects::{Fx, MOST_PARTICLES},
     run::{
-        deck::Card,
-        sector::{Sector, Voyage},
+        deck::{Card, HAND_SIZE},
+        sector::{Rule, Sector, Voyage},
         upgrade::{LoadoutState, Upgrade},
     },
     ships::{
@@ -59,6 +59,32 @@ fn vec(p: Point) -> Vec2 {
 /// length to be a number, any of which would spread to whatever it touches.
 fn sound(p: Point) -> Option<Vec2> {
     Some(vec(p)).filter(|v: &Vec2| v.length().is_finite())
+}
+
+/// The longest message from the host that is heard, several times the busiest there
+/// is, and the most of one kind of thing in it, bullets aside, and of what abilities
+/// set up.
+const LONGEST: usize = 32 * 1024;
+const CROWD: usize = 256;
+const DEVICES: usize = 64;
+
+/// How far from the map's corner and how fast anything the host shows can be, and how
+/// many seconds it can last; and how wide it can be. More than anything ever is, and
+/// little enough for all of it to be drawn.
+const FAR: f32 = 20_000.0;
+const WIDE: f32 = 1500.0;
+
+/// The last wave the host can say it is at, far past where anyone gets.
+const LAST_WAVE: u32 = 100_000;
+
+/// Whether each of `values` is a number, and no further than [`FAR`].
+fn near(values: &[f32]) -> bool {
+    values.iter().all(|v: &f32| v.abs() <= FAR)
+}
+
+/// Whether something `size` wide is no wider than [`WIDE`].
+fn fits(size: f32) -> bool {
+    size.abs() <= WIDE
 }
 
 /// What a crew member sends the host.
@@ -118,6 +144,71 @@ pub enum ToCrew {
     Stats { stats: Vec<Stats>, best_combo: u32 },
     /// What everyone moves on to.
     Stage(Stage),
+}
+
+impl ToCrew {
+    /// Unpacks a message from the host, unless it is nothing a host would say: a
+    /// crew member's game shows whatever comes out of here as it is.
+    pub fn heard(bytes: &[u8]) -> Option<Self> {
+        let short: bool = bytes.len() <= LONGEST;
+        short.then(|| unpack(bytes)).flatten().filter(Self::sound)
+    }
+
+    fn sound(&self) -> bool {
+        match self {
+            Self::Lobby { berths, .. } => berths.len() <= CREW,
+            Self::Start { seat, ships, .. } => ships.len() <= CREW && *seat < ships.len(),
+            Self::Wave(state) => state.sound(),
+            Self::Snapshot(snapshot) => snapshot.sound(),
+            Self::Events { fx, .. } => fx.iter().all(sound_fx),
+            Self::Loadouts(loadouts) => loadouts.iter().all(LoadoutState::sound),
+            Self::Routes(routes) => routes.iter().all(sound_sector),
+            Self::Stats { stats, .. } => stats
+                .iter()
+                .all(|s: &Stats| s.dealt().is_finite() && s.taken.is_finite()),
+            Self::Deal { cards, .. } => (1..=HAND_SIZE).contains(&cards.len()),
+            Self::Shop(wares) => wares.len() <= HAND_SIZE + 1,
+            Self::Stop(_) | Self::Votes(_) | Self::Stage(_) => true,
+        }
+    }
+}
+
+fn sound_sector(sector: &Sector) -> bool {
+    sector.number <= LAST_WAVE && sector.rules.len() <= Rule::ALL.len()
+}
+
+fn sound_fx(fx: &Fx) -> bool {
+    match *fx {
+        Fx::Burst {
+            pos,
+            count,
+            speed,
+            seed,
+            life,
+            size,
+            ..
+        } => near(&pos) && near(&[speed, seed, life]) && fits(size) && usize::from(count) <= MOST_PARTICLES,
+        Fx::Ring { pos, radius, .. } | Fx::Shatter { pos, radius, .. } => near(&pos) && fits(radius),
+        Fx::Beam { from, to, .. } | Fx::Wisp { from, to, .. } | Fx::Swallow { from, to, .. } => {
+            near(&from) && near(&to)
+        }
+        Fx::Strike { pos, .. } | Fx::Popup { pos, .. } => near(&pos),
+        Fx::Wave { pos, radius, life, .. } => near(&pos) && near(&[life]) && fits(radius),
+        Fx::Number { pos, amount, .. } => near(&pos) && amount.is_finite(),
+        Fx::Parry {
+            pos,
+            reach,
+            angle,
+            cost,
+            ..
+        } => near(&pos) && near(&[angle, cost]) && fits(reach),
+        Fx::Scar { from, to, width } => near(&from) && near(&to) && fits(width),
+        Fx::Ripple { pos, along, .. } => near(&pos) && near(&along),
+        Fx::Warp { from, to, facing } => near(&from) && near(&to) && near(&[facing]),
+        Fx::Shake(amount) | Fx::Glare(amount) => near(&[amount]),
+        Fx::Explosion { pos, seed, .. } => near(&pos) && near(&[seed]),
+        Fx::Spray { pos, back, seed, .. } => near(&pos) && near(&back) && near(&[seed]),
+    }
 }
 
 /// A seat in the lobby.
@@ -185,6 +276,16 @@ pub struct WaveState {
     pub risky:  bool,
 }
 
+impl WaveState {
+    fn sound(&self) -> bool {
+        self.wave <= LAST_WAVE
+            && self
+                .voyage
+                .as_ref()
+                .is_none_or(|v: &VoyageState| sound_sector(&v.sector))
+    }
+}
+
 /// A [`Voyage`] as it crosses the network.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VoyageState {
@@ -248,6 +349,103 @@ pub struct Snapshot {
     pub lashes:      Vec<(u8, f32, f32, bool)>,
 }
 
+impl Snapshot {
+    /// Whether all of it can be shown. Only times, damage and health, which grow for
+    /// as long as a run goes on, have no more limit than being numbers.
+    fn sound(&self) -> bool {
+        let Self {
+            time,
+            wave_time,
+            score: _,
+            combo: _,
+            combo_timer,
+            clear_timer,
+            hole,
+            guard: _,
+            mines,
+            ships,
+            enemies,
+            husks,
+            clouds,
+            zones,
+            sweeps,
+            shells,
+            revivals,
+            beacon,
+            hunt_timer,
+            embers,
+            bullets,
+            pickups,
+            portals,
+            asteroids,
+            hazards,
+            decoys,
+            wings,
+            devices,
+            late,
+            rivets,
+            lashes,
+        } = self;
+        let crowds: [usize; 18] = [
+            mines.len(),
+            enemies.len(),
+            husks.len(),
+            clouds.len(),
+            zones.len(),
+            sweeps.len(),
+            shells.len(),
+            revivals.len(),
+            embers.len(),
+            pickups.len(),
+            portals.len(),
+            asteroids.len(),
+            hazards.len(),
+            decoys.len(),
+            wings.len(),
+            late.len(),
+            rivets.len(),
+            lashes.len(),
+        ];
+        crowds.into_iter().all(|count: usize| count <= CROWD)
+            && ships.len() <= CREW
+            && devices.len() <= DEVICES
+            && time.is_finite()
+            && wave_time.is_finite()
+            && near(&[*combo_timer, *clear_timer, *hunt_timer])
+            && hole.iter().chain(mines).chain(zones).all(|p: &Point| near(p))
+            && ships.iter().all(ShipState::sound)
+            && enemies.iter().chain(husks).all(EnemyState::sound)
+            && clouds
+                .iter()
+                .all(|(pos, radius, life, _)| near(pos) && near(&[*life]) && fits(*radius))
+            && sweeps.iter().all(|(pos, front)| near(pos) && near(&[*front]))
+            && shells
+                .iter()
+                .all(|(from, to, left)| near(from) && near(to) && near(&[*left]))
+            && beacon
+                .is_none_or(|(pos, health, max): (Point, f32, f32)| near(&pos) && health.is_finite() && max.is_finite())
+            && [revivals, embers, asteroids, decoys]
+                .into_iter()
+                .flatten()
+                .all(|(pos, value): &(Point, f32)| near(pos) && fits(*value))
+            && bullets.iter().all(BulletState::sound)
+            && pickups.iter().all(|p: &PickupState| near(&p.pos) && near(&[p.life]))
+            && portals.iter().all(|(pos, timer, _)| near(pos) && near(&[*timer]))
+            && hazards
+                .iter()
+                .all(|h: &HazardState| near(&h.pos) && near(&[h.timer, h.lead]) && fits(h.radius))
+            && wings
+                .iter()
+                .all(|(pos, facing, _, timer)| near(pos) && near(&[*facing, *timer]))
+            && devices.iter().all(DeviceState::sound)
+            && late
+                .iter()
+                .all(|(pos, radius, _, left)| near(pos) && near(&[*left]) && fits(*radius))
+            && rivets.iter().all(|(pos, _, life)| near(pos) && near(&[*life]))
+            && lashes.iter().all(|(_, angle, tip, _)| near(&[*angle]) && fits(*tip))
+    }
+}
+
 /// What there is to see of what an ability set up.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DeviceState {
@@ -262,6 +460,15 @@ pub struct DeviceState {
     pub held:   f32,
     pub owed:   f32,
     pub again:  bool,
+}
+
+impl DeviceState {
+    fn sound(&self) -> bool {
+        near(&self.pos)
+            && near(&[self.facing, self.timer, self.life, self.held])
+            && fits(self.reach)
+            && self.owed.is_finite()
+    }
 }
 
 /// What there is to see of a ship.
@@ -296,6 +503,32 @@ pub struct ShipState {
     pub grudge:         f32,
     pub riding:         bool,
     pub unseen:         (Point, f32),
+}
+
+impl ShipState {
+    fn sound(&self) -> bool {
+        [self.pos, self.vel, self.thrust, self.unseen.0]
+            .iter()
+            .all(|p: &Point| near(p))
+            && near(&[
+                self.facing,
+                self.energy,
+                self.charge,
+                self.charge_rest,
+                self.ammo,
+                self.invulnerable,
+                self.shoot_cooldown,
+                self.hurt,
+                self.revive,
+                self.jolt,
+                self.maw,
+                self.mirror,
+                self.grudge,
+                self.unseen.1,
+            ])
+            && fits(self.mirror_size)
+            && self.health.is_finite()
+    }
 }
 
 /// What there is to see of an enemy.
@@ -335,6 +568,42 @@ pub struct EnemyState {
     pub quarry:     bool,
 }
 
+impl EnemyState {
+    fn sound(&self) -> bool {
+        let doing: f32 = match self.mode {
+            Mode::Roam => 0.0,
+            Mode::Windup(left) | Mode::Rush(left) => left,
+        };
+        let cast: [f32; 2] = self.cast.map_or([0.0; 2], |c: Cast| [c.left, c.facing]);
+        [self.pos, self.vel, self.aim, self.mark, self.burrow]
+            .iter()
+            .chain(&self.trail)
+            .all(|p: &Point| near(p))
+            && self.trail.len() <= CROWD
+            && near(&cast)
+            && near(&[
+                self.flash,
+                self.burn,
+                self.chill,
+                self.stun,
+                self.venom_time,
+                self.lag,
+                self.fuse.unwrap_or(0.0),
+                doing,
+                self.shifting,
+                self.dizzy,
+                self.bounce,
+                self.turn,
+                self.strafe,
+                self.beam_rest,
+                self.clock,
+            ])
+            && [self.health, self.max_health, self.venom]
+                .iter()
+                .all(|v: &f32| v.is_finite())
+    }
+}
+
 /// What there is to see of a bullet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BulletState {
@@ -351,6 +620,12 @@ pub struct BulletState {
     pub tint:     Option<Rgb>,
     pub seeks:    bool,
     pub orbit:    f32,
+}
+
+impl BulletState {
+    fn sound(&self) -> bool {
+        near(&self.pos) && near(&self.vel) && near(&[self.life, self.max_life, self.orbit]) && fits(self.size)
+    }
 }
 
 /// What there is to see of a pickup.
@@ -1561,6 +1836,17 @@ impl World {
         self.rivets.clear();
         self.lashes.clear();
     }
+
+    /// Takes in what the host says every ship did over the run, but for rescues of
+    /// ships there are not.
+    pub fn tally(&mut self, stats: Vec<Stats>, best_combo: u32) {
+        let crew: usize = self.players.len();
+        for (player, mut stats) in self.players.iter_mut().zip(stats) {
+            stats.rescued.retain(|ship: &u8| usize::from(*ship) < crew);
+            player.stats = stats;
+        }
+        self.best_combo = best_combo;
+    }
 }
 
 /// Packs a message for the network.
@@ -1576,7 +1862,14 @@ pub fn unpack<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{run::upgrade::Loadout, world::tests::DT};
+    use crate::{
+        run::{
+            deck::{Ascent, Tuning},
+            relic::Relic,
+            upgrade::Loadout,
+        },
+        world::tests::DT,
+    };
 
     fn busy_crew(wave: u32, steps: usize) -> World {
         let mut world: World = World::crew(9, &[Ship::Vanguard, Ship::Phantom], wave);
@@ -1645,6 +1938,214 @@ mod tests {
         let host: World = busy_crew(12, 1500);
         let size: usize = pack(&host.snapshot()).len();
         assert!(size < 24 * 1024, "{size} bytes for {} bullets", host.bullets.len());
+    }
+
+    /// Whether `message` reaches a crew member's game.
+    fn is_heard(message: &ToCrew) -> bool {
+        ToCrew::heard(&pack(message)).is_some()
+    }
+
+    #[test]
+    fn all_a_host_says_over_a_run_is_heard() {
+        for (seed, wave) in [5, 10, 15, 20, 25, 30, 45].into_iter().enumerate() {
+            let crew: [Ship; CREW] = std::array::from_fn(|i: usize| Ship::ALL[(seed + i) % Ship::ALL.len()]);
+            let mut world: World = World::crew(seed as u64, &crew, wave);
+            world.demo = true;
+            world.fx.record();
+            for pilot in 0..CREW {
+                world.players[pilot].loadout.points = 60;
+                for upgrade in Upgrade::ALL.into_iter().cycle().take(5 * Upgrade::ALL.len()) {
+                    world.take_upgrade(pilot, upgrade);
+                }
+                for _ in 0..5 {
+                    let (cards, relics): (Vec<Card>, Vec<Relic>) = (world.deal(pilot), world.relics_for(pilot));
+                    cards.into_iter().for_each(|card: Card| world.play(pilot, card));
+                    relics.into_iter().for_each(|relic: Relic| {
+                        world.take_relic(pilot, relic);
+                    });
+                }
+            }
+            assert!(is_heard(&ToCrew::Wave(world.wave_state())), "wave {wave}");
+            for step in 0..600 {
+                let inputs: [PlayerInput; CREW] = std::array::from_fn(|pilot: usize| world.autopilot(pilot));
+                world.step_crew(DT, &inputs);
+                let (fx, cues): (Vec<Fx>, Vec<Cue>) = (world.fx.take_recorded(), std::mem::take(&mut world.cues));
+                assert!(is_heard(&ToCrew::Events { cues, fx }), "wave {wave}, step {step}");
+                if step % 20 == 0 {
+                    let shown: Snapshot = world.snapshot();
+                    assert!(is_heard(&ToCrew::Snapshot(Box::new(shown))), "wave {wave}, step {step}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn upgrades_taken_as_often_as_they_can_be_are_heard() {
+        for ship in Ship::ALL {
+            let mut world: World = World::crew(1, &[ship], 1);
+            world.players[0].loadout.points = 99;
+            for _ in 0..9 {
+                for upgrade in Upgrade::ALL {
+                    world.take_upgrade(0, upgrade);
+                    world.play(0, Card::Fusion(upgrade));
+                }
+                for weapon in WeaponType::ALL {
+                    world.play(0, Card::Mastery(weapon));
+                    world.play(0, Card::Tune(weapon, Tuning::Damage));
+                }
+                world.play(0, Card::Ascension(Ascent::Hull));
+                world.sacrifice();
+            }
+            let loadout: LoadoutState = LoadoutState::from(&world.players[0].loadout);
+            assert!(is_heard(&ToCrew::Loadouts(vec![loadout])), "{ship:?}");
+        }
+    }
+
+    #[test]
+    fn a_run_a_crew_member_has_no_seat_in_is_not_heard() {
+        let start = |seat: usize, crew: usize| -> ToCrew {
+            ToCrew::Start {
+                seat,
+                ships: vec![Ship::Vanguard; crew],
+                mode: crate::world::RunMode::Campaign,
+            }
+        };
+        assert!(is_heard(&start(1, 2)));
+        for (seat, crew) in [(0, 0), (2, 2), (usize::MAX, 2), (0, CREW + 1)] {
+            assert!(!is_heard(&start(seat, crew)), "{seat} of {crew}");
+        }
+    }
+
+    #[test]
+    fn a_hand_without_cards_or_with_too_many_is_not_heard() {
+        let deal = |count: usize| -> ToCrew {
+            ToCrew::Deal {
+                cards:  vec![Card::Repair; count],
+                relics: false,
+            }
+        };
+        let shop = |count: usize| -> ToCrew { ToCrew::Shop(vec![crate::run::stop::Ware::Repair; count]) };
+        assert!(is_heard(&deal(1)) && is_heard(&deal(HAND_SIZE)) && is_heard(&shop(HAND_SIZE + 1)));
+        assert!(!is_heard(&deal(0)) && !is_heard(&deal(HAND_SIZE + 1)) && !is_heard(&shop(HAND_SIZE + 2)));
+    }
+
+    #[test]
+    fn a_wave_past_any_other_is_not_heard() {
+        let mut host: World = World::of(crate::world::RunMode::Aeternum, 1, &[Ship::Vanguard]);
+        let routes: [Sector; 2] = host.routes();
+        assert!(is_heard(&ToCrew::Wave(host.wave_state())) && is_heard(&ToCrew::Routes(Box::new(routes.clone()))));
+
+        let mut late: WaveState = host.wave_state();
+        late.wave = u32::MAX;
+        assert!(!is_heard(&ToCrew::Wave(late)));
+        let mut far: WaveState = host.wave_state();
+        far.voyage.as_mut().unwrap().sector.number = u32::MAX;
+        assert!(!is_heard(&ToCrew::Wave(far)));
+        let on: [Sector; 2] = routes.map(|route: Sector| Sector {
+            number: u32::MAX,
+            ..route
+        });
+        assert!(!is_heard(&ToCrew::Routes(Box::new(on))));
+    }
+
+    #[test]
+    fn more_upgrades_than_there_are_are_not_heard() {
+        let host: World = busy_crew(1, 1);
+        let mut loadout: LoadoutState = LoadoutState::from(&host.players[0].loadout);
+        loadout.ranks[Upgrade::Drone as usize] = u32::MAX;
+        assert!(!is_heard(&ToCrew::Loadouts(vec![loadout])));
+    }
+
+    #[test]
+    fn a_snapshot_that_cannot_be_shown_is_not_heard() {
+        let host: World = busy_crew(6, 300);
+        assert!(!host.enemies.is_empty() && !host.bullets.is_empty());
+        let breaks: [fn(&mut Snapshot, f32); 10] = [
+            |s: &mut Snapshot, bad: f32| s.time = if bad.is_finite() { f32::NAN } else { bad },
+            |s: &mut Snapshot, bad: f32| s.hole = Some([0.0, bad]),
+            |s: &mut Snapshot, bad: f32| s.ships[0].pos[0] = bad,
+            |s: &mut Snapshot, bad: f32| s.ships[1].jolt = bad,
+            |s: &mut Snapshot, bad: f32| s.enemies[0].vel[1] = bad,
+            |s: &mut Snapshot, bad: f32| s.enemies[0].mode = Mode::Rush(bad),
+            |s: &mut Snapshot, bad: f32| s.enemies[0].trail.push([bad, 0.0]),
+            |s: &mut Snapshot, bad: f32| s.bullets[0].size = bad,
+            |s: &mut Snapshot, bad: f32| s.sweeps.push(([0.0; 2], bad)),
+            |s: &mut Snapshot, bad: f32| s.lashes.push((0, 0.0, bad, false)),
+        ];
+        for bad in UNSOUND {
+            for (i, spoil) in breaks.iter().enumerate() {
+                let mut snapshot: Snapshot = host.snapshot();
+                spoil(&mut snapshot, bad);
+                assert!(!is_heard(&ToCrew::Snapshot(Box::new(snapshot))), "{i}: {bad}");
+            }
+        }
+    }
+
+    #[test]
+    fn more_of_anything_than_can_be_shown_is_not_heard() {
+        let mut snapshot: Snapshot = busy_crew(6, 1).snapshot();
+        snapshot.clouds = vec![([0.0; 2], 1.0, 1.0, 0); CROWD];
+        assert!(is_heard(&ToCrew::Snapshot(Box::new(snapshot.clone()))));
+        snapshot.clouds.push(([0.0; 2], 1.0, 1.0, 0));
+        assert!(!is_heard(&ToCrew::Snapshot(Box::new(snapshot))));
+    }
+
+    #[test]
+    fn effects_that_cannot_be_shown_are_not_heard() {
+        let (pos, color): ([f32; 2], Rgb) = ([0.0; 2], (0, 0, 0));
+        let burst = |count: u16| -> Fx {
+            Fx::Burst {
+                pos,
+                color,
+                count,
+                speed: 1.0,
+                seed: 1.0,
+                life: 1.0,
+                size: 1.0,
+            }
+        };
+        let events = |fx: Fx| -> ToCrew {
+            ToCrew::Events {
+                cues: Vec::new(),
+                fx:   vec![fx],
+            }
+        };
+        assert!(is_heard(&events(burst(40))) && !is_heard(&events(burst(u16::MAX))));
+        for bad in UNSOUND {
+            for fx in [
+                Fx::Shake(bad),
+                Fx::Ring {
+                    pos,
+                    radius: bad,
+                    color,
+                },
+                Fx::Beam {
+                    from: pos,
+                    to: [bad, 0.0],
+                    color,
+                },
+            ] {
+                assert!(!is_heard(&events(fx.clone())), "{fx:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_message_longer_than_any_host_has_a_reason_to_send_is_not_heard() {
+        let votes = |count: usize| -> ToCrew { ToCrew::Votes(vec![None; count]) };
+        assert!(is_heard(&votes(CREW)) && !is_heard(&votes(LONGEST)));
+    }
+
+    #[test]
+    fn a_rescue_of_a_ship_there_is_not_is_left_out() {
+        let mut replica: World = busy_crew(1, 1);
+        let stats: Stats = Stats {
+            rescued: vec![1, 2, 255],
+            ..Stats::default()
+        };
+        replica.tally(vec![stats; 3], 7);
+        assert_eq!(replica.players[0].stats.rescued, [1]);
+        assert_eq!(replica.best_combo, 7);
     }
 
     #[test]

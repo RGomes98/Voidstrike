@@ -131,7 +131,8 @@ impl Host {
                                 self.seats[seat].ready = ready;
                                 changed = true;
                             }
-                            message => self.inbox.push((seat, message)),
+                            message if !self.open => self.inbox.push((seat, message)),
+                            _ => {}
                         }
                     }
                 }
@@ -282,7 +283,7 @@ impl Guest {
             match event {
                 NetworkEvent::Connected(_) => self.joined = true,
                 NetworkEvent::Disconnected(_) => self.lost = true,
-                NetworkEvent::Message(SERVER_ID, _, bytes) => match unpack::<ToCrew>(bytes) {
+                NetworkEvent::Message(SERVER_ID, _, bytes) => match ToCrew::heard(bytes) {
                     Some(ToCrew::Lobby { berths, seat }) => {
                         self.ship = berths.get(seat).map_or(self.ship, |b: &Berth| b.ship);
                         (self.lobby, self.seat) = (berths, seat);
@@ -421,6 +422,23 @@ mod tests {
         assert_eq!(guest.lobby.len(), 2);
         assert_eq!(guest.lobby[1].ship, Ship::Phantom);
         assert!(host.lobby().iter().all(|b: &Berth| b.ready));
+    }
+
+    #[test]
+    fn what_only_a_run_has_is_not_heard_in_the_lobby() {
+        let (mut host_net, mut guest_net): (End, End) = pair();
+        let (mut host, guest): (Host, Guest) = (Host::new(Ship::Vanguard), Guest::new());
+        host.pump(&mut host_net);
+
+        guest.send(&mut guest_net, &ToHost::Take(crate::run::upgrade::Upgrade::PhaseCoil));
+        guest.send(&mut guest_net, &ToHost::Vote(1));
+        host.pump(&mut host_net);
+        assert!(host.inbox.is_empty());
+
+        host.open = false;
+        guest.send(&mut guest_net, &ToHost::Vote(1));
+        host.pump(&mut host_net);
+        assert_eq!(host.inbox, [(1, ToHost::Vote(1))]);
     }
 
     #[test]
