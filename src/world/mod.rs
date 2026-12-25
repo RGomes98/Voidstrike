@@ -519,7 +519,7 @@ pub struct Player {
     pub sight:          f32,
     pub souls:          u32,
     pub stats:          Stats,
-    passed:             (Vec<Card>, Vec<Relic>),
+    pub passed:         (Vec<Card>, Vec<Relic>),
 }
 
 /// What a ship did over a run: the damage each weapon dealt, and `other` what
@@ -865,20 +865,20 @@ pub struct World {
     pub wave_time:           f32,
     pub demo:                bool,
     pub(crate) flow:         FlowField,
-    queue:                   Vec<EnemyKind>,
+    pub queue:               Vec<EnemyKind>,
     pub(crate) combo:        u32,
     pub(crate) combo_timer:  f32,
     pub best_combo:          u32,
     pub(crate) freeze:       f32,
-    spawn_timer:             f32,
-    asteroid_timer:          f32,
+    pub spawn_timer:         f32,
+    pub asteroid_timer:      f32,
     pub(crate) clear_timer:  f32,
     pub(crate) arena_seed:   u64,
-    weapon_timer:            f32,
-    trail_timer:             f32,
-    mine_timer:              f32,
-    storm_timer:             f32,
-    next_id:                 u32,
+    pub weapon_timer:        f32,
+    pub trail_timer:         f32,
+    pub mine_timer:          f32,
+    pub storm_timer:         f32,
+    pub next_id:             u32,
 }
 
 impl World {

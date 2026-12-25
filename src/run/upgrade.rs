@@ -890,31 +890,54 @@ pub struct LoadoutState {
 
 impl From<&Loadout> for LoadoutState {
     fn from(loadout: &Loadout) -> Self {
+        let &Loadout {
+            points,
+            ship,
+            ref relics,
+            sacrificed,
+            ref ranks,
+            ref tunings,
+            ref ascents,
+        } = loadout;
         Self {
-            points:     loadout.points,
-            ship:       loadout.ship,
-            ranks:      loadout.ranks.to_vec(),
-            tunings:    loadout.tunings.iter().flatten().copied().collect(),
-            ascents:    loadout.ascents.to_vec(),
-            relics:     loadout.relics.clone(),
-            sacrificed: loadout.sacrificed,
+            points,
+            ship,
+            ranks: ranks.to_vec(),
+            tunings: tunings.iter().flatten().copied().collect(),
+            ascents: ascents.to_vec(),
+            relics: relics.clone(),
+            sacrificed,
         }
     }
 }
 
 impl From<&LoadoutState> for Loadout {
     fn from(state: &LoadoutState) -> Self {
-        let mut loadout: Loadout = Loadout::new(state.ship);
-        loadout.points = state.points;
-        loadout.relics = state.relics.clone();
-        loadout.sacrificed = state.sacrificed;
-        for (rank, sent) in loadout.ranks.iter_mut().zip(&state.ranks) {
+        let &LoadoutState {
+            points,
+            ship,
+            ref ranks,
+            ref tunings,
+            ref ascents,
+            ref relics,
+            sacrificed,
+        } = state;
+        let mut loadout: Loadout = Loadout {
+            points,
+            ship,
+            relics: relics.clone(),
+            sacrificed,
+            ranks: [0; Upgrade::ALL.len()],
+            tunings: [[0; Tuning::ALL.len()]; WeaponType::ALL.len()],
+            ascents: [0; Ascent::ALL.len()],
+        };
+        for (rank, sent) in loadout.ranks.iter_mut().zip(ranks) {
             *rank = *sent;
         }
-        for (tuned, sent) in loadout.tunings.iter_mut().flatten().zip(&state.tunings) {
+        for (tuned, sent) in loadout.tunings.iter_mut().flatten().zip(tunings) {
             *tuned = *sent;
         }
-        for (ascent, sent) in loadout.ascents.iter_mut().zip(&state.ascents) {
+        for (ascent, sent) in loadout.ascents.iter_mut().zip(ascents) {
             *ascent = *sent;
         }
         loadout

@@ -15,6 +15,7 @@ and the game follows [Semantic Versioning](https://semver.org/): while it is in
 ### Fixed
 
 - **Co-op:** a broken message from a guest's game can no longer leave their ship stuck for the rest of the run.
+- **Co-op:** the whole crew, and not only the host, sees a Burster blink before it blows up, and beams bend the way they really do where time runs slow.
 
 ## [0.2.0]
 

@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     common::Rgb,
-    foes::enemy::{Enemy, EnemyKind, Guard, Mode},
+    foes::{
+        boss::{Cloud, SHELL_FLIGHT, Shell},
+        enemy::{Enemy, EnemyKind, Guard, Mode},
+    },
     gfx::effects::Fx,
     run::{
         deck::Card,
@@ -21,11 +24,11 @@ use crate::{
         quirk::Quirk,
         rivet::Rivet,
         ship::Ship,
-        tongue::{Lash, Reach},
+        tongue::{Lash, Leech, Reach},
         weapon::{Bullet, WeaponType},
     },
     world::{
-        Asteroid, Cue, Decoy, Hazard, Pickup, PickupKind, PlayerInput, Portal, Stats, World,
+        Asteroid, Beacon, Cue, Decoy, Hazard, Pickup, PickupKind, Player, PlayerInput, Portal, Revival, Stats, World,
         pace::{Late, Paces},
     },
 };
@@ -34,7 +37,7 @@ use crate::{
 pub const PORT: u16 = 5000;
 
 /// Tells this game's builds apart from any other's on the same port.
-pub const PROTOCOL: u64 = 0x564F_4944_5354_5206;
+pub const PROTOCOL: u64 = 0x564F_4944_5354_5207;
 
 /// How many ships can fly together.
 pub const CREW: usize = 4;
@@ -191,9 +194,20 @@ pub struct VoyageState {
 
 impl From<&Voyage> for VoyageState {
     fn from(voyage: &Voyage) -> Self {
+        let Voyage { sector, mutations } = voyage;
         Self {
-            sector:    voyage.sector.clone(),
-            mutations: voyage.mutations.clone(),
+            sector:    sector.clone(),
+            mutations: mutations.clone(),
+        }
+    }
+}
+
+impl From<&VoyageState> for Voyage {
+    fn from(state: &VoyageState) -> Self {
+        let VoyageState { sector, mutations } = state;
+        Self {
+            sector:    sector.clone(),
+            mutations: mutations.clone(),
         }
     }
 }
@@ -300,6 +314,7 @@ pub struct EnemyState {
     pub venom:      f32,
     pub venom_time: f32,
     pub lag:        f32,
+    pub fuse:       Option<f32>,
     pub elite:      bool,
     pub mode:       Mode,
     pub aim:        Point,
@@ -310,6 +325,7 @@ pub struct EnemyState {
     pub dizzy:      f32,
     pub bounce:     f32,
     pub turn:       f32,
+    pub strafe:     f32,
     pub beam_rest:  f32,
     pub cast:       Option<crate::foes::boss::Cast>,
     pub mark:       Point,
@@ -356,248 +372,855 @@ pub struct HazardState {
     pub strike: crate::world::Strike,
 }
 
+/// What there is to see of a ship.
+fn ship_state(p: &Player) -> ShipState {
+    let &Player {
+        pos,
+        vel,
+        facing,
+        health,
+        energy,
+        charge,
+        charge_rest,
+        ammo,
+        invulnerable,
+        shoot_cooldown,
+        boosting,
+        aegis,
+        base,
+        special,
+        special_drawn,
+        quirk,
+        hurt,
+        revive,
+        jolt,
+        thrust,
+        absent,
+        maw,
+        mirror,
+        mirror_size,
+        leech,
+        grudge,
+        riding,
+        unseen,
+        // Sent as `charging`, which is all there is to see of them.
+        charge_held: _,
+        charge_spent: _,
+        // Sent apart: `ToCrew::Loadouts`, and `ToCrew::Stats` as the run ends.
+        loadout: _,
+        stats: _,
+        // What the host flies the ship and deals its cards by: the crew sees what comes of it.
+        energy_delay: _,
+        ability_held: _,
+        ambush: _,
+        spare_charge: _,
+        charge_kept: _,
+        volley: _,
+        drone_cooldown: _,
+        aegis_timer: _,
+        failsafe: _,
+        rush: _,
+        echo: _,
+        warped: _,
+        hourglass: _,
+        wounds: _,
+        rewind_rest: _,
+        gorged: _,
+        deja: _,
+        scorched: _,
+        sight: _,
+        souls: _,
+        passed: _,
+        // Only for looks: elsewhere a lamprey's jaws don't snap shut as it swallows.
+        gulp: _,
+        // Nothing uses it.
+        bite: _,
+    } = p;
+    ShipState {
+        pos: point(pos),
+        vel: point(vel),
+        facing,
+        health,
+        energy,
+        charge,
+        charge_rest,
+        ammo,
+        invulnerable,
+        shoot_cooldown,
+        boosting,
+        charging: p.charging(),
+        aegis,
+        base,
+        special,
+        special_drawn,
+        quirk,
+        hurt,
+        revive,
+        jolt,
+        thrust: point(thrust),
+        absent,
+        maw,
+        mirror,
+        mirror_size,
+        leech: leech.map(|l: Leech| l.boss),
+        grudge,
+        riding,
+        unseen: (point(unseen.0), unseen.1),
+    }
+}
+
+/// Shows a ship as `state` says it is.
+fn show_ship(player: &mut Player, state: &ShipState) {
+    let &ShipState {
+        pos,
+        vel,
+        facing,
+        health,
+        energy,
+        charge,
+        charge_rest,
+        ammo,
+        invulnerable,
+        shoot_cooldown,
+        boosting,
+        charging,
+        aegis,
+        base,
+        special,
+        special_drawn,
+        quirk,
+        hurt,
+        revive,
+        jolt,
+        thrust,
+        absent,
+        maw,
+        mirror,
+        mirror_size,
+        leech,
+        grudge,
+        riding,
+        unseen,
+    } = state;
+    player.pos = vec(pos);
+    player.vel = vec(vel);
+    player.facing = facing;
+    player.health = health;
+    player.energy = energy;
+    player.charge = charge;
+    player.charge_rest = charge_rest;
+    player.ammo = ammo;
+    player.invulnerable = invulnerable;
+    player.shoot_cooldown = shoot_cooldown;
+    player.boosting = boosting;
+    player.aegis = aegis;
+    player.base = base;
+    player.special = special;
+    player.special_drawn = special_drawn;
+    player.quirk = quirk;
+    player.hurt = player.hurt.max(hurt);
+    player.revive = revive;
+    player.jolt = player.jolt.max(jolt);
+    player.thrust = vec(thrust);
+    player.absent = absent;
+    player.maw = maw;
+    player.mirror = mirror;
+    player.mirror_size = mirror_size;
+    player.grudge = grudge;
+    player.riding = riding;
+    player.unseen = (vec(unseen.0), unseen.1);
+    player.charge_held = charging;
+    player.charge_spent = false;
+    player.leech = leech.map(|boss: u32| Leech {
+        boss,
+        offset: Vec2::ZERO,
+        left: 1.0,
+        bite: 1.0,
+        health,
+    });
+
+    let Player {
+        // Set above.
+        pos: _,
+        vel: _,
+        facing: _,
+        health: _,
+        energy: _,
+        charge: _,
+        charge_rest: _,
+        ammo: _,
+        invulnerable: _,
+        shoot_cooldown: _,
+        boosting: _,
+        aegis: _,
+        base: _,
+        special: _,
+        special_drawn: _,
+        quirk: _,
+        hurt: _,
+        revive: _,
+        jolt: _,
+        thrust: _,
+        absent: _,
+        maw: _,
+        mirror: _,
+        mirror_size: _,
+        leech: _,
+        grudge: _,
+        riding: _,
+        unseen: _,
+        charge_held: _,
+        charge_spent: _,
+        // Not sent with the rest: see `ship_state`.
+        loadout: _,
+        stats: _,
+        energy_delay: _,
+        ability_held: _,
+        ambush: _,
+        spare_charge: _,
+        charge_kept: _,
+        volley: _,
+        drone_cooldown: _,
+        aegis_timer: _,
+        failsafe: _,
+        rush: _,
+        echo: _,
+        warped: _,
+        hourglass: _,
+        wounds: _,
+        rewind_rest: _,
+        gorged: _,
+        deja: _,
+        scorched: _,
+        sight: _,
+        souls: _,
+        passed: _,
+        gulp: _,
+        bite: _,
+    } = player;
+}
+
 /// What there is to see of an enemy.
 fn enemy_state(e: &Enemy) -> EnemyState {
+    let &Enemy {
+        id,
+        kind,
+        pos,
+        vel,
+        health,
+        max_health,
+        flash,
+        burn,
+        chill,
+        stun,
+        venom,
+        venom_time,
+        lag,
+        fuse,
+        elite,
+        mode,
+        aim,
+        phase,
+        shifting,
+        guard,
+        wards,
+        dizzy,
+        bounce,
+        turn,
+        strafe,
+        beam_rest,
+        cast,
+        mark,
+        ref trail,
+        burrow,
+        quarry,
+        calm_clock,
+        // Worked out by each copy of the run, from the fields its beams go through.
+        bends: _,
+        // Seen through what comes of them: where it is, what it fires and who it hurts.
+        devoured: _,
+        broke: _,
+        barrier: _,
+        slayer: _,
+        hop: _,
+        baited: _,
+        wary: _,
+        deflect_rest: _,
+        pace: _,
+        fire_timer: _,
+        special_timer: _,
+        summon_timer: _,
+        clutch_timer: _,
+        stun_rest: _,
+        calm: _,
+        volley: _,
+        summoned: _,
+        attacks: _,
+        attack_timer: _,
+        casts: _,
+        rushes: _,
+        // Drawn like the boss it copies: only the music, and what a decoy fools, tell it apart.
+        illusion: _,
+    } = e;
     EnemyState {
-        id:         e.id,
-        kind:       e.kind,
-        pos:        point(e.pos),
-        vel:        point(e.vel),
-        health:     e.health,
-        max_health: e.max_health,
-        flash:      e.flash,
-        burn:       e.burn,
-        chill:      e.chill,
-        stun:       e.stun,
-        venom:      e.venom,
-        venom_time: e.venom_time,
-        lag:        e.lag,
-        elite:      e.elite,
-        mode:       e.mode,
-        aim:        point(e.aim),
-        phase:      e.phase,
-        shifting:   e.shifting,
-        guard:      e.guard,
-        wards:      e.wards,
-        dizzy:      e.dizzy,
-        bounce:     e.bounce,
-        turn:       e.turn,
-        beam_rest:  e.beam_rest,
-        cast:       e.cast,
-        mark:       point(e.mark),
-        clock:      e.calm_clock,
-        trail:      e.trail.iter().copied().map(point).collect(),
-        burrow:     point(e.burrow),
-        quarry:     e.quarry,
+        id,
+        kind,
+        pos: point(pos),
+        vel: point(vel),
+        health,
+        max_health,
+        flash,
+        burn,
+        chill,
+        stun,
+        venom,
+        venom_time,
+        lag,
+        fuse,
+        elite,
+        mode,
+        aim: point(aim),
+        phase,
+        shifting,
+        guard,
+        wards,
+        dizzy,
+        bounce,
+        turn,
+        strafe,
+        beam_rest,
+        cast,
+        mark: point(mark),
+        trail: trail.iter().copied().map(point).collect(),
+        burrow: point(burrow),
+        quarry,
+        clock: calm_clock,
     }
 }
 
 /// An enemy as `state` shows it, carrying on from what it was in `old` if it was
 /// there already.
 fn restore(state: &EnemyState, old: &mut Vec<Enemy>, wave: u32, rng: &mut crate::common::Rng) -> Enemy {
-    let mut enemy: Enemy = match old.iter().position(|e: &Enemy| e.id == state.id) {
+    let &EnemyState {
+        id,
+        kind,
+        pos,
+        vel,
+        health,
+        max_health,
+        flash,
+        burn,
+        chill,
+        stun,
+        venom,
+        venom_time,
+        lag,
+        fuse,
+        elite,
+        mode,
+        aim,
+        phase,
+        shifting,
+        guard,
+        wards,
+        dizzy,
+        bounce,
+        turn,
+        strafe,
+        beam_rest,
+        cast,
+        mark,
+        ref trail,
+        burrow,
+        quarry,
+        clock,
+    } = state;
+    let kept: Enemy = match old.iter().position(|e: &Enemy| e.id == id) {
         Some(index) => old.swap_remove(index),
-        None => Enemy::new(state.id, state.kind, vec(state.pos), wave, rng),
+        None => Enemy::new(id, kind, vec(pos), wave, rng),
     };
-    enemy.kind = state.kind;
-    enemy.pos = vec(state.pos);
-    enemy.vel = vec(state.vel);
-    enemy.health = state.health;
-    enemy.max_health = state.max_health;
-    enemy.flash = state.flash;
-    enemy.burn = state.burn;
-    enemy.chill = state.chill;
-    enemy.stun = state.stun;
-    enemy.venom = state.venom;
-    enemy.venom_time = state.venom_time;
-    enemy.lag = state.lag;
-    enemy.elite = state.elite;
-    enemy.mode = state.mode;
-    enemy.aim = vec(state.aim);
-    enemy.phase = state.phase;
-    enemy.shifting = state.shifting;
-    enemy.guard = state.guard;
-    enemy.wards = state.wards;
-    enemy.dizzy = state.dizzy;
-    enemy.bounce = state.bounce;
-    enemy.turn = state.turn;
-    enemy.beam_rest = state.beam_rest;
-    enemy.cast = state.cast;
-    enemy.burrow = vec(state.burrow);
-    enemy.mark = vec(state.mark);
-    enemy.calm_clock = state.clock;
-    enemy.trail = state.trail.iter().copied().map(vec).collect();
-    enemy.quarry = state.quarry;
-    enemy
+    Enemy {
+        id,
+        kind,
+        pos: vec(pos),
+        vel: vec(vel),
+        health,
+        max_health,
+        flash,
+        burn,
+        chill,
+        stun,
+        venom,
+        venom_time,
+        lag,
+        fuse,
+        elite,
+        mode,
+        aim: vec(aim),
+        phase,
+        shifting,
+        guard,
+        wards,
+        dizzy,
+        bounce,
+        turn,
+        strafe,
+        beam_rest,
+        cast,
+        mark: vec(mark),
+        trail: trail.iter().copied().map(vec).collect(),
+        burrow: vec(burrow),
+        quarry,
+        calm_clock: clock,
+        // Not sent: see `enemy_state`.
+        bends: kept.bends,
+        devoured: kept.devoured,
+        broke: kept.broke,
+        barrier: kept.barrier,
+        slayer: kept.slayer,
+        hop: kept.hop,
+        baited: kept.baited,
+        wary: kept.wary,
+        deflect_rest: kept.deflect_rest,
+        pace: kept.pace,
+        fire_timer: kept.fire_timer,
+        special_timer: kept.special_timer,
+        summon_timer: kept.summon_timer,
+        clutch_timer: kept.clutch_timer,
+        stun_rest: kept.stun_rest,
+        calm: kept.calm,
+        volley: kept.volley,
+        summoned: kept.summoned,
+        attacks: kept.attacks,
+        attack_timer: kept.attack_timer,
+        casts: kept.casts,
+        rushes: kept.rushes,
+        illusion: kept.illusion,
+    }
+}
+
+/// What there is to see of a bullet.
+fn bullet_state(b: &Bullet) -> BulletState {
+    let &Bullet {
+        pos,
+        vel,
+        size,
+        weapon,
+        friendly,
+        life,
+        max_life,
+        charged,
+        well,
+        chills,
+        tint,
+        seeks,
+        orbit,
+        // What it does to whatever it hits, and where it goes next, which the host works out.
+        damage: _,
+        pierce: _,
+        bounces: _,
+        blast_damage: _,
+        homing: _,
+        pull: _,
+        ignites: _,
+        stuns: _,
+        venom: _,
+        returns: _,
+        arcs: _,
+        split: _,
+        forks: _,
+        struck: _,
+        destroyed: _,
+        owner: _,
+        shard: _,
+        toughness: _,
+        hops: _,
+        // Only for looks: how far its light reaches, how it fades inside a rock, and the glow of
+        // a rivet called back and of a disc grinding a foe.
+        blast: _,
+        ghost: _,
+        back: _,
+        grind: _,
+    } = b;
+    BulletState {
+        pos: point(pos),
+        vel: point(vel),
+        size,
+        weapon,
+        friendly,
+        life,
+        max_life,
+        charged,
+        well,
+        chills,
+        tint,
+        seeks,
+        orbit,
+    }
+}
+
+/// A bullet as `state` shows it, harmless and otherwise like any of its weapon's.
+fn show_bullet(state: &BulletState) -> Bullet {
+    let &BulletState {
+        pos,
+        vel,
+        size,
+        weapon,
+        friendly,
+        life,
+        max_life,
+        charged,
+        well,
+        chills,
+        tint,
+        seeks,
+        orbit,
+    } = state;
+    let plain: Bullet = Bullet::new(weapon, vec(pos), Vec2::ZERO);
+    Bullet {
+        pos: vec(pos),
+        vel: vec(vel),
+        size,
+        weapon,
+        friendly,
+        life,
+        max_life,
+        charged,
+        well,
+        chills,
+        tint,
+        seeks,
+        orbit,
+        // Not sent: see `bullet_state`.
+        damage: plain.damage,
+        pierce: plain.pierce,
+        bounces: plain.bounces,
+        blast_damage: plain.blast_damage,
+        homing: plain.homing,
+        pull: plain.pull,
+        ignites: plain.ignites,
+        stuns: plain.stuns,
+        venom: plain.venom,
+        returns: plain.returns,
+        arcs: plain.arcs,
+        split: plain.split,
+        forks: plain.forks,
+        struck: plain.struck,
+        destroyed: plain.destroyed,
+        owner: plain.owner,
+        shard: plain.shard,
+        toughness: plain.toughness,
+        hops: plain.hops,
+        blast: plain.blast,
+        ghost: plain.ghost,
+        back: plain.back,
+        grind: plain.grind,
+    }
+}
+
+/// What there is to see of what an ability set up.
+fn device_state(d: &Device) -> DeviceState {
+    let &Device {
+        kind,
+        pos,
+        facing,
+        reach,
+        timer,
+        life,
+        owner,
+        stops,
+        held,
+        owed,
+        again,
+        // What it does to enemies and when, which the host works out.
+        cooldown: _,
+        zap: _,
+        shots: _,
+        power: _,
+        debts: _,
+        lost: _,
+        cut: _,
+    } = d;
+    DeviceState {
+        kind,
+        pos: point(pos),
+        facing,
+        reach,
+        timer,
+        life,
+        owner: owner as u8,
+        stops,
+        held,
+        owed,
+        again,
+    }
+}
+
+/// What an ability set up, as `state` shows it.
+fn show_device(state: &DeviceState) -> Device {
+    let &DeviceState {
+        kind,
+        pos,
+        facing,
+        reach,
+        timer,
+        life,
+        owner,
+        stops,
+        held,
+        owed,
+        again,
+    } = state;
+    let owner: usize = usize::from(owner);
+    let plain: Device = Device::new(kind, (vec(pos), facing), (reach, life), owner);
+    Device {
+        kind,
+        pos: vec(pos),
+        facing,
+        reach,
+        timer,
+        life,
+        owner,
+        stops,
+        held,
+        owed,
+        again,
+        // Not sent: see `device_state`.
+        cooldown: plain.cooldown,
+        zap: plain.zap,
+        shots: plain.shots,
+        power: plain.power,
+        debts: plain.debts,
+        lost: plain.lost,
+        cut: plain.cut,
+    }
 }
 
 impl World {
     /// Everything there is to see of the wave being fought.
     pub fn snapshot(&self) -> Snapshot {
+        let &Self {
+            time,
+            wave_time,
+            score,
+            combo,
+            combo_timer,
+            clear_timer,
+            hole,
+            guard,
+            ref mines,
+            ref players,
+            ref enemies,
+            ref husks,
+            ref clouds,
+            ref zones,
+            ref sweeps,
+            ref shells,
+            ref revivals,
+            ref beacon,
+            hunt_timer,
+            ref embers,
+            ref bullets,
+            ref pickups,
+            ref portals,
+            ref asteroids,
+            ref hazards,
+            ref decoys,
+            ref wings,
+            ref devices,
+            ref late,
+            ref rivets,
+            ref lashes,
+            // Sent as each wave starts, as they stay the same through it: see `wave_state`.
+            arena: _,
+            arena_seed: _,
+            voyage: _,
+            event: _,
+            wave: _,
+            risk_wave: _,
+            // Sent apart, for none to be lost: `ToCrew::Events`.
+            fx: _,
+            cues: _,
+            // Sent as the run ends: `ToCrew::Stats`.
+            best_combo: _,
+            // What the host runs the fight by: the crew sees and hears what comes of it.
+            blasts: _,
+            echoes: _,
+            caught: _,
+            wire_clock: _,
+            mirror_clock: _,
+            hurled: _,
+            combos: _,
+            freeze: _,
+            flow: _,
+            queue: _,
+            spawn_timer: _,
+            asteroid_timer: _,
+            weapon_timer: _,
+            mine_timer: _,
+            storm_timer: _,
+            next_id: _,
+            // What the host settles between waves, telling the crew with the cards and the ways out.
+            crossing: _,
+            risky: _,
+            relic_due: _,
+            boss_relic: _,
+            // Each copy of the run has its own, for its own effects or for playing itself.
+            rng: _,
+            trail_timer: _,
+            demo: _,
+        } = self;
         Snapshot {
-            time:        self.time,
-            wave_time:   self.wave_time,
-            score:       self.score,
-            combo:       self.combo,
-            combo_timer: self.combo_timer,
-            clear_timer: self.clear_timer,
-            hole:        self.hole.map(point),
-            guard:       self.guard,
-            mines:       self.mines.iter().copied().map(point).collect(),
-            ships:       self
-                .players
+            time,
+            wave_time,
+            score,
+            combo,
+            combo_timer,
+            clear_timer,
+            hole: hole.map(point),
+            guard,
+            mines: mines.iter().copied().map(point).collect(),
+            ships: players.iter().map(ship_state).collect(),
+            enemies: enemies.iter().map(enemy_state).collect(),
+            husks: husks.iter().map(enemy_state).collect(),
+            clouds: clouds
                 .iter()
-                .map(|p: &crate::world::Player| ShipState {
-                    pos:            point(p.pos),
-                    vel:            point(p.vel),
-                    facing:         p.facing,
-                    health:         p.health,
-                    energy:         p.energy,
-                    charge:         p.charge,
-                    charge_rest:    p.charge_rest,
-                    ammo:           p.ammo,
-                    invulnerable:   p.invulnerable,
-                    shoot_cooldown: p.shoot_cooldown,
-                    boosting:       p.boosting,
-                    charging:       p.charging(),
-                    aegis:          p.aegis,
-                    base:           p.base,
-                    special:        p.special,
-                    special_drawn:  p.special_drawn,
-                    quirk:          p.quirk,
-                    hurt:           p.hurt,
-                    revive:         p.revive,
-                    jolt:           p.jolt,
-                    thrust:         point(p.thrust),
-                    absent:         p.absent,
-                    maw:            p.maw,
-                    mirror:         p.mirror,
-                    mirror_size:    p.mirror_size,
-                    leech:          p.leech.map(|l: crate::ships::tongue::Leech| l.boss),
-                    grudge:         p.grudge,
-                    riding:         p.riding,
-                    unseen:         (point(p.unseen.0), p.unseen.1),
-                })
+                .map(
+                    |&Cloud {
+                         pos,
+                         radius,
+                         life,
+                         anchor,
+                     }: &Cloud| (point(pos), radius, life, anchor),
+                )
                 .collect(),
-            enemies:     self.enemies.iter().map(enemy_state).collect(),
-            husks:       self.husks.iter().map(enemy_state).collect(),
-            clouds:      self
-                .clouds
+            zones: zones.iter().copied().map(point).collect(),
+            sweeps: sweeps.iter().map(|&(p, r): &(Vec2, f32)| (point(p), r)).collect(),
+            shells: shells
                 .iter()
-                .map(|c: &crate::foes::boss::Cloud| (point(c.pos), c.radius, c.life, c.anchor))
+                .map(
+                    |&Shell {
+                         from,
+                         to,
+                         left,
+                         // The same for every shell.
+                         flight: _,
+                     }: &Shell| (point(from), point(to), left),
+                )
                 .collect(),
-            zones:       self.zones.iter().copied().map(point).collect(),
-            sweeps:      self.sweeps.iter().map(|&(p, r): &(Vec2, f32)| (point(p), r)).collect(),
-            shells:      self
-                .shells
+            revivals: revivals
                 .iter()
-                .map(|s: &crate::foes::boss::Shell| (point(s.from), point(s.to), s.left))
+                .map(|&Revival { pos, timer }: &Revival| (point(pos), timer))
                 .collect(),
-            beacon:      self
-                .beacon
+            beacon: beacon
                 .as_ref()
-                .map(|b: &crate::world::Beacon| (point(b.pos), b.health, b.max)),
-            hunt_timer:  self.hunt_timer,
-            embers:      self
-                .embers
+                .map(|&Beacon { pos, health, max }: &Beacon| (point(pos), health, max)),
+            hunt_timer,
+            // Not whose they are, which only matters to the host.
+            embers: embers
                 .iter()
                 .map(|&(pos, life, _): &(Vec2, f32, usize)| (point(pos), life))
                 .collect(),
-            revivals:    self
-                .revivals
+            bullets: bullets.iter().map(bullet_state).collect(),
+            pickups: pickups
                 .iter()
-                .map(|r: &crate::world::Revival| (point(r.pos), r.timer))
-                .collect(),
-            bullets:     self
-                .bullets
-                .iter()
-                .map(|b: &Bullet| BulletState {
-                    pos:      point(b.pos),
-                    vel:      point(b.vel),
-                    size:     b.size,
-                    weapon:   b.weapon,
-                    friendly: b.friendly,
-                    life:     b.life,
-                    max_life: b.max_life,
-                    charged:  b.charged,
-                    well:     b.well,
-                    chills:   b.chills,
-                    tint:     b.tint,
-                    seeks:    b.seeks,
-                    orbit:    b.orbit,
+                .map(|&Pickup { pos, kind, life, quirk }: &Pickup| PickupState {
+                    pos: point(pos),
+                    kind,
+                    life,
+                    quirk,
                 })
                 .collect(),
-            pickups:     self
-                .pickups
+            portals: portals
                 .iter()
-                .map(|p: &Pickup| PickupState {
-                    pos:   point(p.pos),
-                    kind:  p.kind,
-                    life:  p.life,
-                    quirk: p.quirk,
-                })
+                .map(|&Portal { pos, timer, kind }: &Portal| (point(pos), timer, kind))
                 .collect(),
-            portals:     self
-                .portals
+            asteroids: asteroids
                 .iter()
-                .map(|p: &Portal| (point(p.pos), p.timer, p.kind))
+                .map(|&Asteroid { pos, timer }: &Asteroid| (point(pos), timer))
                 .collect(),
-            asteroids:   self
-                .asteroids
+            hazards: hazards
                 .iter()
-                .map(|a: &Asteroid| (point(a.pos), a.timer))
+                .map(
+                    |&Hazard {
+                         pos,
+                         timer,
+                         lead,
+                         radius,
+                         strike,
+                         // Dealt by the host.
+                         damage: _,
+                     }: &Hazard| HazardState {
+                        pos: point(pos),
+                        timer,
+                        lead,
+                        radius,
+                        strike,
+                    },
+                )
                 .collect(),
-            hazards:     self
-                .hazards
+            decoys: decoys
                 .iter()
-                .map(|h: &Hazard| HazardState {
-                    pos:    point(h.pos),
-                    timer:  h.timer,
-                    lead:   h.lead,
-                    radius: h.radius,
-                    strike: h.strike,
-                })
+                .map(
+                    |&Decoy {
+                         pos,
+                         facing,
+                         // The host blows it up, for whoever left it: they all look the same.
+                         timer: _,
+                         owner: _,
+                     }: &Decoy| (point(pos), facing),
+                )
                 .collect(),
-            decoys:      self.decoys.iter().map(|d: &Decoy| (point(d.pos), d.facing)).collect(),
-            wings:       self
-                .wings
+            wings: wings
                 .iter()
-                .map(|w: &Decoy| (point(w.pos), w.facing, w.owner as u8, w.timer))
+                .map(
+                    |&Decoy {
+                         pos,
+                         facing,
+                         timer,
+                         owner,
+                     }: &Decoy| (point(pos), facing, owner as u8, timer),
+                )
                 .collect(),
-            devices:     self
-                .devices
-                .iter()
-                .map(|d: &Device| DeviceState {
-                    kind:   d.kind,
-                    pos:    point(d.pos),
-                    facing: d.facing,
-                    reach:  d.reach,
-                    timer:  d.timer,
-                    life:   d.life,
-                    owner:  d.owner as u8,
-                    stops:  d.stops,
-                    held:   d.held,
-                    owed:   d.owed,
-                    again:  d.again,
-                })
-                .collect(),
-            lashes:      self
-                .lashes
-                .iter()
-                .map(|l: &Lash| (l.owner as u8, l.angle, l.tip, l.hook.is_some()))
-                .collect(),
-            rivets:      self
-                .rivets
-                .iter()
-                .map(|r: &Rivet| (point(r.pos), r.owner as u8, r.life))
-                .collect(),
-            late:        self
-                .late
+            devices: devices.iter().map(device_state).collect(),
+            late: late
                 .iter()
                 .map(|(left, late): &(f32, Late)| {
                     let (pos, radius): (Vec2, f32) = late.place();
                     (point(pos), radius, late.color(), *left)
                 })
+                .collect(),
+            rivets: rivets
+                .iter()
+                .map(
+                    |&Rivet {
+                         pos,
+                         owner,
+                         life,
+                         // What it is in and how it hurts that, which the host works out.
+                         host: _,
+                         prick: _,
+                     }: &Rivet| (point(pos), owner as u8, life),
+                )
+                .collect(),
+            lashes: lashes
+                .iter()
+                .map(
+                    |&Lash {
+                         owner,
+                         angle,
+                         tip,
+                         hook,
+                         // How it moves and whom it hits, which the host works out.
+                         reach: _,
+                         age: _,
+                         turned: _,
+                         struck: _,
+                         // Only for looks: elsewhere a lamprey's jaws don't gape as it reels a foe in.
+                         phase: _,
+                         held: _,
+                     }: &Lash| (owner as u8, angle, tip, hook.is_some()),
+                )
                 .collect(),
         }
     }
@@ -605,143 +1228,110 @@ impl World {
     /// Shows what `snapshot` says there is to see, for a crew member's own copy
     /// of a run the host is running.
     pub fn apply(&mut self, snapshot: &Snapshot) {
-        self.time = snapshot.time;
-        self.wave_time = snapshot.wave_time;
-        self.score = snapshot.score;
-        self.combo = snapshot.combo;
-        self.combo_timer = snapshot.combo_timer;
-        self.clear_timer = snapshot.clear_timer;
-        self.hole = snapshot.hole.map(vec);
-        self.guard = snapshot.guard;
-        self.mines = snapshot.mines.iter().copied().map(vec).collect();
+        let &Snapshot {
+            time,
+            wave_time,
+            score,
+            combo,
+            combo_timer,
+            clear_timer,
+            hole,
+            guard,
+            ref mines,
+            ref ships,
+            ref enemies,
+            ref husks,
+            ref clouds,
+            ref zones,
+            ref sweeps,
+            ref shells,
+            ref revivals,
+            ref beacon,
+            hunt_timer,
+            ref embers,
+            ref bullets,
+            ref pickups,
+            ref portals,
+            ref asteroids,
+            ref hazards,
+            ref decoys,
+            ref wings,
+            ref devices,
+            ref late,
+            ref rivets,
+            ref lashes,
+        } = snapshot;
+        self.time = time;
+        self.wave_time = wave_time;
+        self.score = score;
+        self.combo = combo;
+        self.combo_timer = combo_timer;
+        self.clear_timer = clear_timer;
+        self.hole = hole.map(vec);
+        self.guard = guard;
+        self.mines = mines.iter().copied().map(vec).collect();
 
-        for (player, ship) in self.players.iter_mut().zip(&snapshot.ships) {
-            player.pos = vec(ship.pos);
-            player.vel = vec(ship.vel);
-            player.facing = ship.facing;
-            player.health = ship.health;
-            player.energy = ship.energy;
-            player.charge = ship.charge;
-            player.charge_rest = ship.charge_rest;
-            player.ammo = ship.ammo;
-            player.invulnerable = ship.invulnerable;
-            player.shoot_cooldown = ship.shoot_cooldown;
-            player.boosting = ship.boosting;
-            player.charge_held = ship.charging;
-            player.charge_spent = false;
-            player.aegis = ship.aegis;
-            player.base = ship.base;
-            player.special = ship.special;
-            player.special_drawn = ship.special_drawn;
-            player.quirk = ship.quirk;
-            player.hurt = player.hurt.max(ship.hurt);
-            player.revive = ship.revive;
-            player.jolt = player.jolt.max(ship.jolt);
-            player.thrust = vec(ship.thrust);
-            player.absent = ship.absent;
-            player.maw = ship.maw;
-            player.mirror = ship.mirror;
-            player.mirror_size = ship.mirror_size;
-            player.grudge = ship.grudge;
-            player.riding = ship.riding;
-            player.unseen = (vec(ship.unseen.0), ship.unseen.1);
-            player.leech = ship.leech.map(|boss: u32| crate::ships::tongue::Leech {
-                boss,
-                offset: Vec2::ZERO,
-                left: 1.0,
-                bite: 1.0,
-                health: player.health,
-            });
+        for (player, ship) in self.players.iter_mut().zip(ships) {
+            show_ship(player, ship);
         }
 
         let wave: u32 = self.wave;
         let mut old: Vec<Enemy> = std::mem::take(&mut self.enemies);
-        for state in &snapshot.enemies {
+        for state in enemies {
             let enemy: Enemy = restore(state, &mut old, wave, &mut self.rng);
             self.enemies.push(enemy);
         }
-        self.clouds = snapshot
-            .clouds
+        self.clouds = clouds
             .iter()
-            .map(
-                |&(pos, radius, life, anchor): &(Point, f32, f32, u32)| crate::foes::boss::Cloud {
-                    pos: vec(pos),
-                    radius,
-                    life,
-                    anchor,
-                },
-            )
+            .map(|&(pos, radius, life, anchor): &(Point, f32, f32, u32)| Cloud {
+                pos: vec(pos),
+                radius,
+                life,
+                anchor,
+            })
             .collect();
-        self.zones = snapshot.zones.iter().copied().map(vec).collect();
-        self.sweeps = snapshot
-            .sweeps
+        self.zones = zones.iter().copied().map(vec).collect();
+        self.sweeps = sweeps.iter().map(|&(p, r): &(Point, f32)| (vec(p), r)).collect();
+        self.shells = shells
             .iter()
-            .map(|&(p, r): &(Point, f32)| (vec(p), r))
-            .collect();
-        self.shells = snapshot
-            .shells
-            .iter()
-            .map(|&(from, to, left): &(Point, Point, f32)| crate::foes::boss::Shell {
+            .map(|&(from, to, left): &(Point, Point, f32)| Shell {
                 from: vec(from),
                 to: vec(to),
                 left,
-                flight: crate::foes::boss::SHELL_FLIGHT,
+                flight: SHELL_FLIGHT,
             })
             .collect();
-        self.beacon = snapshot
-            .beacon
-            .map(|(pos, health, max): (Point, f32, f32)| crate::world::Beacon {
-                pos: vec(pos),
-                health,
-                max,
-            });
-        self.hunt_timer = snapshot.hunt_timer;
-        self.embers = snapshot
-            .embers
+        self.beacon = beacon.map(|(pos, health, max): (Point, f32, f32)| Beacon {
+            pos: vec(pos),
+            health,
+            max,
+        });
+        self.hunt_timer = hunt_timer;
+        self.embers = embers
             .iter()
             .map(|&(pos, life): &(Point, f32)| (vec(pos), life, 0))
             .collect();
-        self.revivals = snapshot
-            .revivals
+        self.revivals = revivals
             .iter()
-            .map(|&(pos, timer): &(Point, f32)| crate::world::Revival { pos: vec(pos), timer })
+            .map(|&(pos, timer): &(Point, f32)| Revival { pos: vec(pos), timer })
             .collect();
         let mut old: Vec<Enemy> = std::mem::take(&mut self.husks);
-        for state in &snapshot.husks {
+        for state in husks {
             let husk: Enemy = restore(state, &mut old, wave, &mut self.rng);
             self.husks.push(husk);
         }
 
-        self.bullets = snapshot
-            .bullets
+        self.bullets = bullets.iter().map(show_bullet).collect();
+        self.pickups = pickups
             .iter()
-            .map(|b: &BulletState| Bullet {
-                vel: vec(b.vel),
-                size: b.size,
-                friendly: b.friendly,
-                life: b.life,
-                max_life: b.max_life,
-                charged: b.charged,
-                well: b.well,
-                chills: b.chills,
-                tint: b.tint,
-                seeks: b.seeks,
-                orbit: b.orbit,
-                ..Bullet::new(b.weapon, vec(b.pos), Vec2::ZERO)
+            .map(|&PickupState { pos, kind, life, quirk }: &PickupState| Pickup {
+                pos: vec(pos),
+                kind,
+                life,
+                quirk,
             })
             .collect();
-        self.pickups = snapshot
-            .pickups
-            .iter()
-            .map(|p: &PickupState| Pickup {
-                pos:   vec(p.pos),
-                kind:  p.kind,
-                life:  p.life,
-                quirk: p.quirk,
-            })
-            .collect();
-        self.portals = snapshot
-            .portals
+        self.portals = portals
             .iter()
             .map(|&(pos, timer, kind): &(Point, f32, EnemyKind)| Portal {
                 pos: vec(pos),
@@ -749,25 +1339,30 @@ impl World {
                 kind,
             })
             .collect();
-        self.asteroids = snapshot
-            .asteroids
+        self.asteroids = asteroids
             .iter()
             .map(|&(pos, timer): &(Point, f32)| Asteroid { pos: vec(pos), timer })
             .collect();
-        self.hazards = snapshot
-            .hazards
+        self.hazards = hazards
             .iter()
-            .map(|h: &HazardState| Hazard {
-                pos:    vec(h.pos),
-                timer:  h.timer,
-                lead:   h.lead,
-                radius: h.radius,
-                damage: (0.0, 0.0),
-                strike: h.strike,
-            })
+            .map(
+                |&HazardState {
+                     pos,
+                     timer,
+                     lead,
+                     radius,
+                     strike,
+                 }: &HazardState| Hazard {
+                    pos: vec(pos),
+                    timer,
+                    lead,
+                    radius,
+                    damage: (0.0, 0.0),
+                    strike,
+                },
+            )
             .collect();
-        self.decoys = snapshot
-            .decoys
+        self.decoys = decoys
             .iter()
             .map(|&(pos, facing): &(Point, f32)| Decoy {
                 pos: vec(pos),
@@ -777,8 +1372,7 @@ impl World {
             })
             .collect();
         let crew: usize = self.players.len();
-        self.wings = snapshot
-            .wings
+        self.wings = wings
             .iter()
             .map(|&(pos, facing, owner, timer): &(Point, f32, u8, f32)| Decoy {
                 pos: vec(pos),
@@ -787,20 +1381,12 @@ impl World {
                 owner: (owner as usize).min(crew - 1),
             })
             .collect();
-        self.devices = snapshot
-            .devices
+        self.devices = devices
             .iter()
             .filter(|d: &&DeviceState| usize::from(d.owner) < crew)
-            .map(|d: &DeviceState| {
-                let mut device: Device =
-                    Device::new(d.kind, (vec(d.pos), d.facing), (d.reach, d.life), usize::from(d.owner));
-                device.timer = d.timer;
-                (device.stops, device.held, device.owed, device.again) = (d.stops, d.held, d.owed, d.again);
-                device
-            })
+            .map(show_device)
             .collect();
-        self.lashes = snapshot
-            .lashes
+        self.lashes = lashes
             .iter()
             .map(|&(owner, angle, tip, hook): &(u8, f32, f32, bool)| Lash {
                 owner: usize::from(owner).min(self.players.len().saturating_sub(1)),
@@ -815,8 +1401,7 @@ impl World {
                 struck: Vec::new(),
             })
             .collect();
-        self.rivets = snapshot
-            .rivets
+        self.rivets = rivets
             .iter()
             .map(|&(pos, owner, life): &(Point, u8, f32)| Rivet {
                 pos: vec(pos),
@@ -826,11 +1411,78 @@ impl World {
                 prick: 0.0,
             })
             .collect();
-        self.late = snapshot
-            .late
+        self.late = late
             .iter()
             .map(|&(pos, radius, color, left): &(Point, f32, Rgb, f32)| (left, Late::Shown(vec(pos), radius, color)))
             .collect();
+
+        let Self {
+            // Set above.
+            time: _,
+            wave_time: _,
+            score: _,
+            combo: _,
+            combo_timer: _,
+            clear_timer: _,
+            hole: _,
+            guard: _,
+            mines: _,
+            players: _,
+            enemies: _,
+            husks: _,
+            clouds: _,
+            zones: _,
+            sweeps: _,
+            shells: _,
+            revivals: _,
+            beacon: _,
+            hunt_timer: _,
+            embers: _,
+            bullets: _,
+            pickups: _,
+            portals: _,
+            asteroids: _,
+            hazards: _,
+            decoys: _,
+            wings: _,
+            devices: _,
+            late: _,
+            rivets: _,
+            lashes: _,
+            // Not sent with the rest: see `snapshot`.
+            arena: _,
+            arena_seed: _,
+            voyage: _,
+            event: _,
+            wave: _,
+            risk_wave: _,
+            fx: _,
+            cues: _,
+            best_combo: _,
+            blasts: _,
+            echoes: _,
+            caught: _,
+            wire_clock: _,
+            mirror_clock: _,
+            hurled: _,
+            combos: _,
+            freeze: _,
+            flow: _,
+            queue: _,
+            spawn_timer: _,
+            asteroid_timer: _,
+            weapon_timer: _,
+            mine_timer: _,
+            storm_timer: _,
+            next_id: _,
+            crossing: _,
+            risky: _,
+            relic_due: _,
+            boss_relic: _,
+            rng: _,
+            trail_timer: _,
+            demo: _,
+        } = self;
     }
 
     /// Carries a crew member's own copy of the run on between snapshots: what
@@ -840,11 +1492,7 @@ impl World {
         self.shed_trails(dt);
         self.time += dt;
         self.wave_time += dt;
-        for player in self
-            .players
-            .iter_mut()
-            .filter(|p: &&mut crate::world::Player| p.alive())
-        {
+        for player in self.players.iter_mut().filter(|p: &&mut Player| p.alive()) {
             player.pos += player.vel * dt;
         }
         let paces: Paces = self.paces();
@@ -885,15 +1533,19 @@ impl World {
 
     /// Lays out the wave the host started, for a crew member's own copy.
     pub fn lay_out(&mut self, state: &WaveState) {
-        self.voyage = state.voyage.as_ref().map(|v: &VoyageState| Voyage {
-            sector:    v.sector.clone(),
-            mutations: v.mutations.clone(),
-        });
-        self.wave = state.wave;
-        self.event = state.event;
-        self.risk_wave = state.risky;
-        self.arena_seed = state.arena;
-        self.arena = World::lay_arena(self.voyage.as_ref(), &mut crate::common::Rng::new(state.arena));
+        let &WaveState {
+            wave,
+            ref voyage,
+            arena,
+            event,
+            risky,
+        } = state;
+        self.voyage = voyage.as_ref().map(Voyage::from);
+        self.wave = wave;
+        self.event = event;
+        self.risk_wave = risky;
+        self.arena_seed = arena;
+        self.arena = World::lay_arena(self.voyage.as_ref(), &mut crate::common::Rng::new(arena));
         self.wave_time = 0.0;
         self.clear_timer = 0.0;
         self.enemies.clear();
@@ -963,6 +1615,19 @@ mod tests {
         assert_eq!(replica.bullets.len(), host.bullets.len());
         assert_eq!(replica.bullets[0].color(), host.bullets[0].color());
         assert_eq!(replica.score, host.score);
+    }
+
+    #[test]
+    fn a_crew_member_sees_a_lit_fuse_and_which_way_beams_turn() {
+        let mut host: World = busy_crew(6, 1);
+        let mut burster: Enemy = Enemy::new(900, EnemyKind::Burster, Vec2::ZERO, 6, &mut host.rng);
+        (burster.fuse, burster.strafe) = (Some(0.25), 0.5);
+        host.enemies.push(burster);
+
+        let mut replica: World = replica_of(&host);
+        replica.apply(&unpack(&pack(&host.snapshot())).unwrap());
+        let shown: &Enemy = replica.enemies.iter().find(|e: &&Enemy| e.id == 900).unwrap();
+        assert_eq!((shown.fuse, shown.strafe), (Some(0.25), 0.5));
     }
 
     #[test]
@@ -1080,11 +1745,7 @@ mod tests {
             let inputs: [PlayerInput; 2] = [host.autopilot(0), host.autopilot(1)];
             host.step_crew(DT, &inputs);
         }
-        let stats: Vec<Stats> = host
-            .players
-            .iter()
-            .map(|p: &crate::world::Player| p.stats.clone())
-            .collect();
+        let stats: Vec<Stats> = host.players.iter().map(|p: &Player| p.stats.clone()).collect();
         assert!(stats.iter().any(|s: &Stats| s.dealt() > 0.0));
         let message: ToCrew = ToCrew::Stats {
             stats:      stats.clone(),
