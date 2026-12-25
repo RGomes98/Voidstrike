@@ -12,6 +12,10 @@ and the game follows [Semantic Versioning](https://semver.org/): while it is in
 
 - **Downloads:** a release only comes out when its name, the game's own version and its notes here agree.
 
+### Fixed
+
+- **Co-op:** a broken message from a guest's game can no longer leave their ship stuck for the rest of the run.
+
 ## [0.2.0]
 
 ### Added
