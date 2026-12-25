@@ -710,8 +710,6 @@ fn ship_state(p: &Player) -> ShipState {
         passed: _,
         // Only for looks: elsewhere a lamprey's jaws don't snap shut as it swallows.
         gulp: _,
-        // Nothing uses it.
-        bite: _,
     } = p;
     ShipState {
         pos: point(pos),
@@ -873,7 +871,6 @@ fn show_ship(player: &mut Player, state: &ShipState) {
         souls: _,
         passed: _,
         gulp: _,
-        bite: _,
     } = player;
 }
 
