@@ -5,7 +5,7 @@ use crate::{
     foes::{genesis, kind::EnemyKind},
     game::{
         Action,
-        online::{Invite, LobbyView, PAD_KEYS},
+        online::{Invite, JoinForm, LobbyView},
     },
     gfx::art::Art,
     net::Berth,
@@ -331,14 +331,18 @@ pub fn draw_lobby(
     draw_overlay(canvas, bounds, MENU_SHADE);
     Headline::new("CREW", 48.0, Style::Large, BLUE).draw(canvas, f32::MAX, time);
 
+    let code: String = match view.code.as_str() {
+        "" => String::new(),
+        code => format!("   CODE {code}"),
+    };
     let (line, color): (String, Color) = match (&view.address, view.hosting, view.joined) {
-        (Some(address), true, _) => (format!("TELL YOUR CREW TO JOIN {address}"), opaque(GOLD)),
-        (None, true, _) => ("WAITING FOR A CREW".into(), opaque(GOLD)),
+        (Some(address), true, _) => (format!("TELL YOUR CREW TO JOIN {address}{code}"), opaque(GOLD)),
+        (None, true, _) => (format!("WAITING FOR A CREW{code}"), opaque(GOLD)),
         (_, false, false) => ("REACHING THE HOST...".into(), DIM),
         (Some(address), false, true) => (format!("ABOARD {address}"), opaque(GREEN)),
         (None, false, true) => ("ABOARD".into(), opaque(GREEN)),
     };
-    canvas.text_centered(&line, MID, 117.0, Style::Fine, color);
+    canvas.text_centered(&line, MID, 114.0, Style::Small, color);
 
     for (i, berth) in berths.iter().enumerate() {
         let middle: f32 = ABOARD_TOP + i as f32 * ABOARD_SPACING;
@@ -414,61 +418,138 @@ pub fn draw_invite(canvas: &mut Canvas, invite: &Invite) {
     canvas.text_centered("FROM A BROWSER", middle, below + 18.0, Style::Fine, DIM);
 }
 
+/// Something to pick on the join screen: a letter to type, erasing the last one,
+/// going on, going back, or typing the address or the code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinKey {
+    Letter(char),
+    Erase,
+    Go,
+    Back,
+    Address,
+    Code,
+}
+
+/// The letters an address and a code are typed with, row by row. A code has no I, L,
+/// O or U, which are easily taken for others.
+const ADDRESS_ROWS: [&str; 4] = ["123", "456", "789", ".0:"];
+const CODE_ROWS: [&str; 4] = ["1234567890", "QWERTYP", "ASDFGHJK", "ZXCVBNM"];
+
+/// How big a key is, how wide the ones with a word are, how far apart they all are,
+/// and where the first row of them starts.
 const PAD_KEY: Vec2 = Vec2::new(78.0, 48.0);
+const PAD_WORD: f32 = 2.0 * PAD_KEY.x + PAD_GAP;
 const PAD_GAP: f32 = 9.0;
 const PAD_TOP: f32 = 258.0;
-const CONNECT_SIZE: Vec2 = Vec2::new(2.0 * PAD_KEY.x + PAD_GAP, PAD_KEY.y);
 
-fn pad_key_pos(index: usize) -> Vec2 {
-    let (column, row): (f32, f32) = ((index % 3) as f32, (index / 3) as f32);
-    let width: f32 = 3.0 * PAD_KEY.x + 2.0 * PAD_GAP;
-    Vec2::new(
-        MID - width / 2.0 + column * (PAD_KEY.x + PAD_GAP),
-        PAD_TOP + row * (PAD_KEY.y + PAD_GAP),
-    )
+/// Where what is typed goes, as tall as a key, and how wide the address and the code
+/// are.
+const FIELD_TOP: f32 = 189.0;
+const ADDRESS_WIDTH: f32 = 624.0;
+const CODE_WIDTH: f32 = 330.0;
+
+/// A row of keys as wide as each says, side by side around the middle: where each is
+/// and how big.
+fn key_row(top: f32, keys: &[(JoinKey, f32)]) -> Vec<(JoinKey, Vec2, Vec2)> {
+    let width: f32 = keys.iter().map(|(_, w): &(JoinKey, f32)| w + PAD_GAP).sum::<f32>() - PAD_GAP;
+    let mut pos: Vec2 = snapped(Vec2::new(MID - width / 2.0, top));
+    keys.iter()
+        .map(|&(key, width): &(JoinKey, f32)| {
+            let corner: Vec2 = pos;
+            pos.x += width + PAD_GAP;
+            (key, corner, Vec2::new(width, PAD_KEY.y))
+        })
+        .collect()
 }
 
-fn connect_pos() -> Vec2 {
-    pad_key_pos(PAD_KEYS.len())
+/// All there is to pick on the join screen, where it is and how big, while typing the
+/// code or the address. In a browser there is only the way back, as it takes an
+/// invite to join from there.
+fn join_keys(coding: bool) -> Vec<(JoinKey, Vec2, Vec2)> {
+    let rows: [&str; 4] = if coding { CODE_ROWS } else { ADDRESS_ROWS };
+    let top = |row: usize| -> f32 { PAD_TOP + row as f32 * (PAD_KEY.y + PAD_GAP) };
+    if cfg!(target_arch = "wasm32") {
+        return key_row(top(rows.len()), &[(JoinKey::Back, PAD_WORD)]);
+    }
+
+    let mut keys: Vec<(JoinKey, Vec2, Vec2)> =
+        key_row(FIELD_TOP, &[(JoinKey::Address, ADDRESS_WIDTH), (JoinKey::Code, CODE_WIDTH)]);
+    for (i, row) in rows.into_iter().enumerate() {
+        let letters: Vec<(JoinKey, f32)> = row.chars().map(|c: char| (JoinKey::Letter(c), PAD_KEY.x)).collect();
+        keys.extend(key_row(top(i), &letters));
+    }
+    keys.extend(key_row(
+        top(rows.len()),
+        &[
+            (JoinKey::Back, PAD_WORD),
+            (JoinKey::Erase, PAD_KEY.x),
+            (JoinKey::Go, PAD_WORD),
+        ],
+    ));
+    keys
 }
 
-/// Which key of the address pad is at `cursor`: those of [`PAD_KEYS`] by their
-/// place, and the one after them to join.
-pub fn pad_key_at(cursor: Vec2) -> Option<usize> {
-    let inside = |pos: Vec2, size: Vec2| -> bool {
-        let offset: Vec2 = cursor - pos;
-        (0.0..size.x).contains(&offset.x) && (0.0..size.y).contains(&offset.y)
-    };
-    (0..PAD_KEYS.len())
-        .find(|&i: &usize| inside(pad_key_pos(i), PAD_KEY))
-        .or_else(|| inside(connect_pos(), CONNECT_SIZE).then_some(PAD_KEYS.len()))
+/// What is at `cursor` on the join screen, while typing the code or the address.
+pub fn join_key_at(cursor: Vec2, coding: bool) -> Option<JoinKey> {
+    join_keys(coding)
+        .into_iter()
+        .find(|&(_, pos, size): &(JoinKey, Vec2, Vec2)| {
+            let offset: Vec2 = cursor - pos;
+            (0.0..size.x).contains(&offset.x) && (0.0..size.y).contains(&offset.y)
+        })
+        .map(|(key, _, _): (JoinKey, Vec2, Vec2)| key)
 }
 
-/// Draws the address of the host being typed, and a pad to type it with.
-pub fn draw_join(canvas: &mut Canvas, bounds: Bounds, address: &str, time: f32) {
+/// Draws the address and the code of the host being typed, a pad to type them with,
+/// and `notice` under it if joining went wrong.
+pub fn draw_join(canvas: &mut Canvas, bounds: Bounds, form: &JoinForm, (notice, time): (Option<&str>, f32)) {
     draw_overlay(canvas, bounds, MENU_SHADE);
     Headline::new("JOIN", 90.0, Style::Large, BLUE).draw(canvas, f32::MAX, time);
-    canvas.text_centered("THE ADDRESS THE HOST SHOWS", MID, 162.0, Style::Fine, DIM);
 
     let caret: &str = if (time * 2.0).fract() < 0.5 { "_" } else { " " };
-    canvas.text_centered(&format!("{address}{caret}"), MID, 198.0, Style::Medium, Color::WHITE);
-
-    for (i, key) in PAD_KEYS.iter().enumerate() {
-        let pos: Vec2 = pad_key_pos(i);
-        canvas.rect(pos, PAD_KEY, PANEL);
-        canvas.frame(pos, PAD_KEY, EDGE.lerp(Color::WHITE, 0.2));
-        let y: f32 = pos.y + (PAD_KEY.y - Style::Small.height()) / 2.0;
-        canvas.text_centered(key, pos.x + PAD_KEY.x / 2.0, y, Style::Small, Color::WHITE);
+    let field = |text: &str, typing: bool| -> (String, Style, Color, Color) {
+        let (caret, edge): (&str, Color) = if typing { (caret, opaque(BLUE)) } else { ("", EDGE) };
+        (format!("{text}{caret}"), Style::Medium, Color::WHITE, edge)
+    };
+    let edge: Color = EDGE.lerp(Color::WHITE, 0.2);
+    for (key, pos, size) in join_keys(form.coding) {
+        let middle: f32 = pos.x + size.x / 2.0;
+        let (label, style, color, edge): (String, Style, Color, Color) = match key {
+            JoinKey::Letter(c) => (c.into(), Style::Small, Color::WHITE, edge),
+            JoinKey::Erase => ("<".into(), Style::Small, Color::WHITE, edge),
+            JoinKey::Back => ("BACK".into(), Style::Small, Color::WHITE, edge),
+            JoinKey::Go => {
+                let last: bool = form.coding || form.complete();
+                let ready: bool = if last { form.complete() } else { form.host().is_some() };
+                let color: Color = if ready { opaque(BLUE) } else { DIM };
+                (if last { "JOIN" } else { "NEXT" }.into(), Style::Small, color, color)
+            }
+            JoinKey::Address => field(&form.address, !form.coding),
+            JoinKey::Code => field(&form.code, form.coding),
+        };
+        canvas.rect(pos, size, PANEL);
+        canvas.frame(pos, size, edge);
+        let y: f32 = pos.y + (size.y - style.height()) / 2.0;
+        canvas.text_centered(&label, middle, y, style, color);
+        let hint: Option<&str> = match key {
+            JoinKey::Address => Some("THE ADDRESS THE HOST SHOWS"),
+            JoinKey::Code => Some("AND ITS CODE"),
+            _ => None,
+        };
+        if let Some(hint) = hint {
+            canvas.text_centered(hint, middle, pos.y - 21.0, Style::Fine, DIM);
+        }
     }
-    let pos: Vec2 = connect_pos();
-    canvas.rect(pos, CONNECT_SIZE, PANEL);
-    canvas.frame(pos, CONNECT_SIZE, opaque(BLUE));
-    let y: f32 = pos.y + (CONNECT_SIZE.y - Style::Small.height()) / 2.0;
-    canvas.text_centered("JOIN", pos.x + CONNECT_SIZE.x / 2.0, y, Style::Small, opaque(BLUE));
-    canvas.text_centered("TYPE IT, THEN ENTER   ESC: BACK", MID, 612.0, Style::Fine, DIM);
+
+    if let Some(notice) = notice {
+        canvas.text_centered(notice, MID, 561.0, Style::Small, opaque(RED));
+    }
     if cfg!(target_arch = "wasm32") {
-        let hint: &str = "IN A BROWSER, OPEN THE INVITE THE HOST SHOWS INSTEAD";
-        canvas.text_centered(hint, MID, 630.0, Style::Fine, opaque(GOLD));
+        let hint: &str = "TO JOIN FROM A BROWSER, OPEN THE INVITE THE HOST SHOWS";
+        canvas.text_centered(hint, MID, VIEW_SIZE.y / 2.0, Style::Small, opaque(GOLD));
+    } else {
+        let hint: &str = "TYPE THEM, THEN ENTER   TAB: SWITCH   ESC: BACK";
+        canvas.text_centered(hint, MID, 612.0, Style::Fine, DIM);
     }
 }
 
@@ -1083,14 +1164,45 @@ mod tests {
     }
 
     #[test]
-    fn the_address_pad_types_a_port_and_erases_beside_joining() {
-        assert_eq!(PAD_KEYS[11], ":");
-        assert_eq!(PAD_KEYS[12], "<");
-        let half: Vec2 = PAD_KEY / 2.0;
-        for key in 0..PAD_KEYS.len() {
-            assert_eq!(pad_key_at(pad_key_pos(key) + half), Some(key));
+    fn the_join_screen_has_every_key_on_screen_and_apart_from_the_rest() {
+        for coding in [false, true] {
+            let keys: Vec<(JoinKey, Vec2, Vec2)> = join_keys(coding);
+            for (i, &(key, pos, size)) in keys.iter().enumerate() {
+                assert!(pos.x >= 0.0 && pos.x + size.x <= VIEW_SIZE.x, "{key:?}");
+                assert!(size.x >= PAD_KEY.x && size.y >= PAD_KEY.y, "{key:?}");
+                assert_eq!(join_key_at(pos + size / 2.0, coding), Some(key));
+                for &(other, at, big) in &keys[i + 1..] {
+                    let apart: bool =
+                        pos.x + size.x < at.x || at.x + big.x < pos.x || pos.y + size.y < at.y || at.y + big.y < pos.y;
+                    assert!(apart, "{key:?} {other:?}");
+                }
+            }
         }
-        assert_eq!(pad_key_at(connect_pos() + CONNECT_SIZE / 2.0), Some(PAD_KEYS.len()));
-        assert_eq!(pad_key_at(connect_pos() - Vec2::splat(200.0)), None);
+        assert_eq!(join_key_at(Vec2::ZERO, true), None);
+    }
+
+    #[test]
+    fn the_pad_types_only_what_an_address_or_a_code_can_have() {
+        let letters = |coding: bool| -> String {
+            let mut letters: Vec<char> = join_keys(coding)
+                .into_iter()
+                .filter_map(|(key, _, _): (JoinKey, Vec2, Vec2)| match key {
+                    JoinKey::Letter(c) => Some(c),
+                    _ => None,
+                })
+                .collect();
+            letters.sort_unstable();
+            letters.into_iter().collect()
+        };
+        assert_eq!(letters(false), ".0123456789:");
+        assert_eq!(letters(true), "0123456789ABCDEFGHJKMNPQRSTVWXYZ");
+    }
+
+    #[test]
+    fn the_longest_address_and_code_fit_where_they_show() {
+        assert!(Style::Medium.width("255.255.255.255:65535_") < ADDRESS_WIDTH);
+        assert!(Style::Medium.width("W7K3M9QX2B_") < CODE_WIDTH);
+        let line: &str = "TELL YOUR CREW TO JOIN 255.255.255.255:65535   CODE W7K3M9QX2B";
+        assert!(Style::Small.width(line) < VIEW_SIZE.x);
     }
 }

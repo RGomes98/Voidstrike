@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use redixel::prelude::{ClientId, NetworkChannel, NetworkEvent, NetworkManager, SERVER_ID};
+use redixel::prelude::{ClientId, ConnectError, NetworkChannel, NetworkEvent, NetworkManager, SERVER_ID};
 
 use crate::{
     net::{Berth, CREW, InputState, ToCrew, ToHost, pack, unpack},
@@ -236,7 +236,8 @@ impl Host {
 }
 
 /// A crew member's side: their seat, and what came in from the host since they
-/// last looked. `lost` is set once the host is gone, `ready` once they said they
+/// last looked. `refused` is why they could not come aboard, once they know it, and
+/// `lost` is set once the host is gone, `ready` once they said they
 /// want to go on, `voted` once they voted, and `greeted` once they told the host
 /// the `ship` they want. `waited` is how long they have been waiting to. `vote`
 /// is the way they voted for, and `votes` the way every seat did, as the host
@@ -244,6 +245,7 @@ impl Host {
 pub struct Guest {
     pub seat:    usize,
     pub inbox:   VecDeque<ToCrew>,
+    pub refused: Option<ConnectError>,
     pub lost:    bool,
     pub ready:   bool,
     pub voted:   bool,
@@ -263,6 +265,7 @@ impl Guest {
         Self {
             seat:    0,
             inbox:   VecDeque::new(),
+            refused: None,
             lost:    false,
             ready:   false,
             voted:   false,
@@ -295,6 +298,7 @@ impl Guest {
             }
         }
         self.lost |= self.joined && !net.is_connected();
+        self.refused = net.connect_error();
     }
 
     /// Sends `message` to the host, reliably.

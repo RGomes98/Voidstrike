@@ -3,7 +3,7 @@
 
 use std::net::{IpAddr, SocketAddr};
 
-use redixel::prelude::{GameContext, KeyCode, NetConfig, NoOpNetwork, launch_parameter, try_build};
+use redixel::prelude::{ConnectError, GameContext, KeyCode, NetConfig, NoOpNetwork, Vec2, launch_parameter, try_build};
 
 use super::{Phase, Voidstrike};
 use crate::{
@@ -20,17 +20,69 @@ use crate::{
     ships::ship::Ship,
     ui::{
         cards::Table,
-        menu::{self, Menu, Pick},
+        menu::{self, JoinKey, Menu, Pick},
     },
     world::{Player, PlayerInput, RunMode, Stats, World},
 };
 
-/// The keys of the address pad, in the order they are drawn: the last one
-/// erases.
-pub const PAD_KEYS: [&str; 13] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", ":", "<"];
+/// The keys of a keyboard that type something to join a host with, and what. There
+/// is no U among them, as no code has one.
+const TYPING_KEYS: [(KeyCode, char); 50] = [
+    (KeyCode::Digit0, '0'),
+    (KeyCode::Digit1, '1'),
+    (KeyCode::Digit2, '2'),
+    (KeyCode::Digit3, '3'),
+    (KeyCode::Digit4, '4'),
+    (KeyCode::Digit5, '5'),
+    (KeyCode::Digit6, '6'),
+    (KeyCode::Digit7, '7'),
+    (KeyCode::Digit8, '8'),
+    (KeyCode::Digit9, '9'),
+    (KeyCode::Numpad0, '0'),
+    (KeyCode::Numpad1, '1'),
+    (KeyCode::Numpad2, '2'),
+    (KeyCode::Numpad3, '3'),
+    (KeyCode::Numpad4, '4'),
+    (KeyCode::Numpad5, '5'),
+    (KeyCode::Numpad6, '6'),
+    (KeyCode::Numpad7, '7'),
+    (KeyCode::Numpad8, '8'),
+    (KeyCode::Numpad9, '9'),
+    (KeyCode::Period, '.'),
+    (KeyCode::NumpadDecimal, '.'),
+    (KeyCode::Semicolon, ':'),
+    (KeyCode::Slash, ':'),
+    (KeyCode::NumpadComma, '.'),
+    (KeyCode::KeyA, 'A'),
+    (KeyCode::KeyB, 'B'),
+    (KeyCode::KeyC, 'C'),
+    (KeyCode::KeyD, 'D'),
+    (KeyCode::KeyE, 'E'),
+    (KeyCode::KeyF, 'F'),
+    (KeyCode::KeyG, 'G'),
+    (KeyCode::KeyH, 'H'),
+    (KeyCode::KeyI, 'I'),
+    (KeyCode::KeyJ, 'J'),
+    (KeyCode::KeyK, 'K'),
+    (KeyCode::KeyL, 'L'),
+    (KeyCode::KeyM, 'M'),
+    (KeyCode::KeyN, 'N'),
+    (KeyCode::KeyO, 'O'),
+    (KeyCode::KeyP, 'P'),
+    (KeyCode::KeyQ, 'Q'),
+    (KeyCode::KeyR, 'R'),
+    (KeyCode::KeyS, 'S'),
+    (KeyCode::KeyT, 'T'),
+    (KeyCode::KeyV, 'V'),
+    (KeyCode::KeyW, 'W'),
+    (KeyCode::KeyX, 'X'),
+    (KeyCode::KeyY, 'Y'),
+    (KeyCode::KeyZ, 'Z'),
+];
 
-/// The longest address that can be typed.
+/// The longest address that can be typed, and how long the code of a host is.
 const ADDRESS_LENGTH: usize = 21;
+const CODE_LENGTH: usize = 10;
 
 /// How long to wait for a host to answer before giving up on it, in seconds.
 const REACH_TIME: f32 = 12.0;
@@ -85,10 +137,87 @@ fn from_hex(text: &str) -> Option<[u8; 32]> {
     Some(bytes)
 }
 
-/// What the lobby shows besides who is aboard.
+/// What is typed to join a host: its `address`, and the `code` that tells it from
+/// anyone else who may answer there. `coding` is whether the code is the one of them
+/// being typed.
+#[derive(Debug, Clone, Default)]
+pub struct JoinForm {
+    pub address: String,
+    pub code:    String,
+    pub coding:  bool,
+}
+
+impl JoinForm {
+    /// Types `c` after the rest, if it can go there and there is room for it.
+    fn type_in(&mut self, c: char) {
+        let (text, length, fits): (&mut String, usize, bool) = if self.coding {
+            (&mut self.code, CODE_LENGTH, c.is_ascii_alphanumeric())
+        } else {
+            (&mut self.address, ADDRESS_LENGTH, c.is_ascii_digit() || ".:".contains(c))
+        };
+        if fits && text.len() < length {
+            text.push(c);
+        }
+    }
+
+    /// Erases the last letter typed.
+    fn erase(&mut self) {
+        if self.coding { &mut self.code } else { &mut self.address }.pop();
+    }
+
+    /// Where the host is, once its address is whole.
+    pub fn host(&self) -> Option<SocketAddr> {
+        let with_port: String = if self.address.contains(':') {
+            self.address.clone()
+        } else {
+            format!("{}:{PORT}", self.address)
+        };
+        with_port.parse().ok()
+    }
+
+    /// Whether there is all it takes to join.
+    pub fn complete(&self) -> bool {
+        self.host().is_some() && self.code.len() == CODE_LENGTH
+    }
+
+    /// How to join the host, once its address is whole: only if it has the code
+    /// typed, or the certificate `hash` of an invite.
+    fn config(&self, hash: Option<[u8; 32]>) -> Option<NetConfig> {
+        Some(NetConfig {
+            protocol_id: PROTOCOL,
+            server_cert_hash: hash,
+            server_code: Some(self.code.clone()).filter(|c: &String| !c.is_empty()),
+            ..NetConfig::client(self.host()?)
+        })
+    }
+}
+
+/// How to host a run for others at `bind`.
+fn host_config(bind: SocketAddr) -> NetConfig {
+    NetConfig {
+        max_clients: CREW - 1,
+        protocol_id: PROTOCOL,
+        ..NetConfig::server(bind)
+    }
+}
+
+/// What to say when a host could not be joined because of `error`, or because it
+/// did not answer in time if there is none, to someone `invited` or who typed its
+/// code.
+fn unjoined(error: Option<ConnectError>, invited: bool) -> &'static str {
+    match error {
+        Some(ConnectError::ServerNotVerified) if invited => "THE INVITE IS NOT FOR THIS HOST",
+        Some(ConnectError::ServerNotVerified) => "THE CODE DOES NOT MATCH THIS HOST",
+        _ => "COULD NOT REACH THE HOST",
+    }
+}
+
+/// What the lobby shows besides who is aboard. `code` is what the crew needs to
+/// join, empty if there is none.
 pub struct LobbyView {
     pub hosting: bool,
     pub address: Option<String>,
+    pub code:    String,
     pub mode:    RunMode,
     pub ship:    Ship,
     pub ready:   bool,
@@ -163,9 +292,10 @@ impl Voidstrike {
         }
         match pick.filter(|p: &Pick| p.pressed).map(|p: Pick| p.item) {
             Some(0) => self.host(ctx),
-            Some(1) => Phase::Join {
+            Some(1) => Phase::Join(JoinForm {
                 address: self.address.clone(),
-            },
+                ..JoinForm::default()
+            }),
             Some(_) => Phase::title(),
             None if back => Phase::title(),
             None => Phase::Multiplayer(menu),
@@ -174,16 +304,13 @@ impl Voidstrike {
 
     /// Opens a lobby for others to join.
     pub(super) fn host(&mut self, ctx: &mut dyn GameContext<Action>) -> Phase {
-        let config: NetConfig = NetConfig {
-            max_clients: CREW - 1,
-            protocol_id: PROTOCOL,
-            ..NetConfig::server(SocketAddr::from(([0, 0, 0, 0], PORT)))
-        };
+        let config: NetConfig = host_config(SocketAddr::from(([0, 0, 0, 0], PORT)));
         match try_build(&config, Self::tickrate(ctx)) {
             Ok(network) => {
                 ctx.set_network(network);
                 self.link = Some(Link::Host(Host::new(Ship::default())));
                 self.address = local_address().map_or_else(String::new, |ip: IpAddr| format!("{ip}:{PORT}"));
+                self.code = ctx.network().certificate_code().unwrap_or_default();
                 let hash: Option<[u8; 32]> = ctx.network().certificate_hash();
                 self.invite = hash
                     .filter(|_: &[u8; 32]| !self.address.is_empty())
@@ -202,44 +329,21 @@ impl Voidstrike {
         }
     }
 
-    /// Types the address of a host, then joins it.
-    pub(super) fn run_join(&mut self, mut address: String, ctx: &mut dyn GameContext<Action>, back: bool) -> Phase {
+    /// Types the address and the code of a host, then joins it.
+    pub(super) fn run_join(&mut self, mut form: JoinForm, ctx: &mut dyn GameContext<Action>, back: bool) -> Phase {
         self.run_demo(ctx.delta_time() as f32);
-        if back {
+        let tapped: Option<JoinKey> = menu::ui_cursor(ctx)
+            .filter(|_: &Vec2| ctx.input().just_pressed(Action::Shoot))
+            .and_then(|pos: Vec2| menu::join_key_at(pos, form.coding));
+        if back || tapped == Some(JoinKey::Back) {
+            self.notice = None;
             return Phase::Multiplayer(Menu::new(0.0));
         }
+        if cfg!(target_arch = "wasm32") {
+            return Phase::Join(form);
+        }
 
-        let keys: [(KeyCode, char); 25] = [
-            (KeyCode::Digit0, '0'),
-            (KeyCode::Digit1, '1'),
-            (KeyCode::Digit2, '2'),
-            (KeyCode::Digit3, '3'),
-            (KeyCode::Digit4, '4'),
-            (KeyCode::Digit5, '5'),
-            (KeyCode::Digit6, '6'),
-            (KeyCode::Digit7, '7'),
-            (KeyCode::Digit8, '8'),
-            (KeyCode::Digit9, '9'),
-            (KeyCode::Numpad0, '0'),
-            (KeyCode::Numpad1, '1'),
-            (KeyCode::Numpad2, '2'),
-            (KeyCode::Numpad3, '3'),
-            (KeyCode::Numpad4, '4'),
-            (KeyCode::Numpad5, '5'),
-            (KeyCode::Numpad6, '6'),
-            (KeyCode::Numpad7, '7'),
-            (KeyCode::Numpad8, '8'),
-            (KeyCode::Numpad9, '9'),
-            (KeyCode::Period, '.'),
-            (KeyCode::NumpadDecimal, '.'),
-            (KeyCode::Semicolon, ':'),
-            (KeyCode::Slash, ':'),
-            (KeyCode::NumpadComma, '.'),
-        ];
-        let tapped: Option<usize> = menu::ui_cursor(ctx)
-            .filter(|_: &redixel::prelude::Vec2| ctx.input().just_pressed(Action::Shoot))
-            .and_then(menu::pad_key_at);
-        let mut typed: Vec<char> = keys
+        let mut typed: Vec<char> = TYPING_KEYS
             .iter()
             .filter(|(key, _): &&(KeyCode, char)| ctx.input().key_just_pressed(*key))
             .map(|(_, c): &(KeyCode, char)| *c)
@@ -247,56 +351,60 @@ impl Voidstrike {
         let mut erase: bool = ctx.input().key_just_pressed(KeyCode::Backspace);
         let mut go: bool = ctx.input().just_pressed(Action::Confirm);
         match tapped {
-            Some(12) => erase = true,
-            Some(13) => go = true,
-            Some(key) => typed.extend(PAD_KEYS[key].chars()),
-            None => {}
+            Some(JoinKey::Letter(c)) => typed.push(c),
+            Some(JoinKey::Erase) => erase = true,
+            Some(JoinKey::Go) => go = true,
+            Some(JoinKey::Address) => form.coding = false,
+            Some(JoinKey::Code) => form.coding = true,
+            _ if ctx.input().key_just_pressed(KeyCode::Tab) => form.coding = !form.coding,
+            _ => {}
         }
 
+        if erase || go || !typed.is_empty() {
+            self.notice = None;
+        }
         if erase {
-            address.pop();
+            form.erase();
         }
         for c in typed {
-            if address.len() < ADDRESS_LENGTH {
-                address.push(c);
-            }
+            form.type_in(c);
         }
         if !go {
-            return Phase::Join { address };
+            return Phase::Join(form);
+        }
+        if !form.complete() {
+            let coding: bool = form.host().is_some();
+            let moved: bool = std::mem::replace(&mut form.coding, coding) != coding;
+            self.sound(ctx, if moved { Sfx::Select } else { Sfx::Move }, 0.6);
+            return Phase::Join(form);
         }
 
-        self.connect(ctx, address, None)
+        self.connect(ctx, form, None)
     }
 
     /// Opens the run an invite link led to, if the game was opened by one.
     pub(super) fn join_invite(&mut self, ctx: &mut dyn GameContext<Action>) -> Option<Phase> {
         let address: String = launch_parameter("join")?;
         let hash: Option<[u8; 32]> = launch_parameter("cert").as_deref().and_then(from_hex);
-        Some(self.connect(ctx, address, hash))
+        let form: JoinForm = JoinForm {
+            address,
+            ..JoinForm::default()
+        };
+        Some(self.connect(ctx, form, hash))
     }
 
-    /// Joins the host at `address`, trusting the certificate `hash` if given, as
-    /// a browser needs to.
-    fn connect(&mut self, ctx: &mut dyn GameContext<Action>, address: String, hash: Option<[u8; 32]>) -> Phase {
-        let with_port: String = if address.contains(':') {
-            address.clone()
-        } else {
-            format!("{address}:{PORT}")
-        };
-        let Ok(host) = with_port.parse::<SocketAddr>() else {
+    /// Joins the host in `form`, trusting the certificate `hash` of an invite if
+    /// given, as a browser needs to.
+    fn connect(&mut self, ctx: &mut dyn GameContext<Action>, form: JoinForm, hash: Option<[u8; 32]>) -> Phase {
+        let Some(config) = form.config(hash) else {
             self.sound(ctx, Sfx::Move, 0.6);
-            return Phase::Join { address };
-        };
-        let config: NetConfig = NetConfig {
-            protocol_id: PROTOCOL,
-            server_cert_hash: hash,
-            ..NetConfig::client(host)
+            return Phase::Join(form);
         };
         match try_build(&config, Self::tickrate(ctx)) {
             Ok(network) => {
                 ctx.set_network(network);
                 self.link = Some(Link::Guest(Guest::new()));
-                self.address = address;
+                (self.address, self.code) = (form.address, form.code);
                 self.sound(ctx, Sfx::Select, 0.6);
                 Phase::Lobby {
                     menu: Menu::new(MENU_LOCK),
@@ -304,7 +412,7 @@ impl Voidstrike {
                 }
             }
             Err(e) => {
-                log::warn!("Cannot join {host}: {e}");
+                log::warn!("Cannot join {}: {e}", form.address);
                 self.notice = Some("COULD NOT JOIN");
                 Phase::title()
             }
@@ -326,6 +434,7 @@ impl Voidstrike {
             Some(Link::Host(host)) => LobbyView {
                 hosting: true,
                 address: Some(self.address.clone()).filter(|a: &String| !a.is_empty()),
+                code: self.code.clone(),
                 mode,
                 ship: host.seats[0].ship,
                 ready: true,
@@ -334,6 +443,7 @@ impl Voidstrike {
             Some(Link::Guest(guest)) => LobbyView {
                 hosting: false,
                 address: Some(self.address.clone()),
+                code: String::new(),
                 mode,
                 ship: guest.ship,
                 ready: guest.ready,
@@ -342,6 +452,7 @@ impl Voidstrike {
             None => LobbyView {
                 hosting: false,
                 address: None,
+                code: String::new(),
                 mode,
                 ship: Ship::default(),
                 ready: false,
@@ -565,16 +676,24 @@ impl Voidstrike {
         let Some(Link::Guest(guest)) = &mut self.link else {
             return phase;
         };
-        if guest.lost || (!guest.joined && guest.waited > REACH_TIME) {
-            let joined: bool = guest.joined;
+        if guest.lost || (!guest.joined && (guest.refused.is_some() || guest.waited > REACH_TIME)) {
+            let (joined, refused): (bool, Option<ConnectError>) = (guest.joined, guest.refused);
+            let invited: bool = self.code.is_empty();
             self.leave_link(ctx);
             self.world = Self::demo();
             self.notice = Some(if joined {
                 "THE HOST IS GONE"
             } else {
-                "COULD NOT REACH THE HOST"
+                unjoined(refused, invited)
             });
-            return Phase::title();
+            if joined || invited {
+                return Phase::title();
+            }
+            return Phase::Join(JoinForm {
+                address: self.address.clone(),
+                code:    self.code.clone(),
+                coding:  refused == Some(ConnectError::ServerNotVerified),
+            });
         }
         guest.waited += ctx.delta_time() as f32;
 
@@ -899,6 +1018,13 @@ fn local_address() -> Option<IpAddr> {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        net::UdpSocket,
+        time::{Duration, Instant},
+    };
+
+    use redixel::prelude::NetworkManager;
+
     use super::*;
 
     #[test]
@@ -913,5 +1039,86 @@ mod tests {
         assert_eq!(from_hex(cert), Some(hash));
         assert_eq!(from_hex("abc"), None);
         assert_eq!(from_hex(&"zz".repeat(32)), None);
+    }
+
+    /// What was typed to join `address` with `code`, a letter at a time.
+    fn typed(address: &str, code: &str) -> JoinForm {
+        let mut form: JoinForm = JoinForm::default();
+        address.chars().for_each(|c: char| form.type_in(c));
+        form.coding = true;
+        code.chars().for_each(|c: char| form.type_in(c));
+        form
+    }
+
+    #[test]
+    fn joining_takes_a_whole_address_and_a_whole_code() {
+        assert!(typed("192.168.0.12", "7K3M9QX2BD").complete());
+        assert!(typed("192.168.0.12:7000", "7K3M9QX2BD").complete());
+        assert!(!typed("192.168.0", "7K3M9QX2BD").complete());
+        assert!(!typed("192.168.0.12", "7K3M9QX2B").complete());
+        assert!(!typed("192.168.0.12", "").complete());
+        assert_eq!(typed("192.168.0.12", "").host(), "192.168.0.12:5000".parse().ok());
+    }
+
+    #[test]
+    fn what_is_typed_goes_where_it_fits_and_can_be_erased() {
+        let mut form: JoinForm = typed("A1Z.2:-", "7K.3:M9QX2BDEF");
+        assert_eq!((form.address.as_str(), form.code.as_str()), ("1.2:", "7K3M9QX2BD"));
+        form.erase();
+        form.coding = false;
+        form.erase();
+        assert_eq!((form.address.as_str(), form.code.as_str()), ("1.2", "7K3M9QX2B"));
+    }
+
+    #[test]
+    fn a_wrong_code_is_told_from_a_host_that_did_not_answer() {
+        let wrong: &str = unjoined(Some(ConnectError::ServerNotVerified), false);
+        assert!(wrong.contains("CODE"));
+        assert!(unjoined(Some(ConnectError::ServerNotVerified), true).contains("INVITE"));
+        assert_eq!(unjoined(Some(ConnectError::Failed), false), unjoined(None, false));
+        assert_ne!(unjoined(None, false), wrong);
+    }
+
+    /// Joins a host as `form` and `hash` say to, over the real network, and waits for
+    /// both sides to know of it, or for the guest to know why it could not.
+    fn join(host_net: &mut dyn NetworkManager, form: &JoinForm, hash: Option<[u8; 32]>) -> Result<(), ConnectError> {
+        let mut guest_net: Box<dyn NetworkManager> = try_build(&form.config(hash).unwrap(), 60.0).unwrap();
+        let (mut host, mut guest): (Host, Guest) = (Host::new(Ship::default()), Guest::new());
+        let deadline: Instant = Instant::now() + Duration::from_secs(60);
+        while !guest.joined || host.seats.len() < 2 {
+            if let Some(e) = guest.refused {
+                assert_eq!(host.seats.len(), 1);
+                return Err(e);
+            }
+            assert!(Instant::now() < deadline);
+            host_net.update();
+            host.pump(host_net);
+            guest_net.update();
+            guest.pump(&mut *guest_net);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_guest_joins_with_the_code_or_the_invite_of_the_host_and_not_with_another_code() {
+        // Another program can take the port that was free, so it tries a few.
+        let (mut net, address): (Box<dyn NetworkManager>, SocketAddr) = (0..20)
+            .find_map(|_: i32| {
+                let free: SocketAddr = UdpSocket::bind("127.0.0.1:0").ok()?.local_addr().ok()?;
+                Some((try_build(&host_config(free), 60.0).ok()?, free))
+            })
+            .unwrap();
+        let address: String = address.to_string();
+        let code: String = net.certificate_code().unwrap();
+        let wrong: String = code.chars().map(|c: char| if c == '7' { '8' } else { '7' }).collect();
+
+        assert_eq!(
+            join(&mut *net, &typed(&address, &wrong), None),
+            Err(ConnectError::ServerNotVerified)
+        );
+        assert_eq!(join(&mut *net, &typed(&address, &code), None), Ok(()));
+        let hash: Option<[u8; 32]> = net.certificate_hash();
+        assert_eq!(join(&mut *net, &typed(&address, ""), hash), Ok(()));
     }
 }

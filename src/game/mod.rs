@@ -103,7 +103,7 @@ pub enum Action {
 /// - `Routes`: picking one leads to the next sector.
 /// - `Cards`: picking one leads to the upgrades.
 /// - `Multiplayer`: choosing between hosting a run and joining one.
-/// - `Join`: typing the `address` of a host.
+/// - `Join`: typing the address and the code of a host.
 /// - `Lobby`: waiting for a crew, to fly the run of that `mode`.
 /// - `Upgrades`: `age` is how long it has been open, and `between_waves` whether
 ///   leaving it starts the next wave.
@@ -112,9 +112,7 @@ pub enum Action {
 enum Phase {
     Title(Menu),
     Multiplayer(Menu),
-    Join {
-        address: String,
-    },
+    Join(online::JoinForm),
     Lobby {
         menu: Menu,
         mode: crate::world::RunMode,
@@ -284,6 +282,7 @@ pub struct Voidstrike {
     link:       Option<Link>,
     me:         usize,
     address:    String,
+    code:       String,
     notice:     Option<&'static str>,
     invite:     Option<online::Invite>,
     tick:       u64,
@@ -314,6 +313,7 @@ impl Voidstrike {
             link:       None,
             me:         0,
             address:    String::new(),
+            code:       String::new(),
             notice:     None,
             invite:     None,
             tick:       0,
@@ -454,11 +454,9 @@ impl Voidstrike {
     /// The music that goes with the current screen.
     fn track(&self) -> Option<Track> {
         match self.phase.root() {
-            Phase::Title(_)
-            | Phase::Multiplayer(_)
-            | Phase::Join { .. }
-            | Phase::Lobby { .. }
-            | Phase::Hangar { .. } => Some(Track::Title),
+            Phase::Title(_) | Phase::Multiplayer(_) | Phase::Join(_) | Phase::Lobby { .. } | Phase::Hangar { .. } => {
+                Some(Track::Title)
+            }
             Phase::Ended { .. } | Phase::Overture { .. } => None,
             Phase::Routes { .. } | Phase::Shop { .. } if self.world.voyage.is_some() => Some(Track::Map),
             _ => Some(Track::of(&self.world)),
@@ -481,7 +479,7 @@ impl Voidstrike {
         match phase {
             Phase::Title(menu) => self.run_title(menu, ctx, dt, back),
             Phase::Multiplayer(menu) => self.run_multiplayer(menu, ctx, dt, back),
-            Phase::Join { address } => self.run_join(address, ctx, back),
+            Phase::Join(form) => self.run_join(form, ctx, back),
             Phase::Lobby { menu, mode } => self.run_lobby((menu, mode), ctx, dt, back),
             Phase::Hangar { menu, run } => self.run_hangar((menu, run), ctx, dt, back),
             Phase::Overture { age } => self.run_overture(age, ctx, dt, back),
@@ -1155,7 +1153,7 @@ impl Voidstrike {
         match phase {
             Phase::Title(menu) => menu::draw_title(canvas, art, bounds, menu, (self.notice, time)),
             Phase::Multiplayer(menu) => menu::draw_multiplayer(canvas, bounds, menu, time),
-            Phase::Join { address } => menu::draw_join(canvas, bounds, address, time),
+            Phase::Join(form) => menu::draw_join(canvas, bounds, form, (self.notice, time)),
             Phase::Lobby { menu, mode } => {
                 let view: online::LobbyView = self.lobby_view(*mode);
                 menu::draw_lobby(canvas, art, bounds, menu, (&view, &self.berths()), time);
