@@ -272,7 +272,7 @@ pub fn draw_title(canvas: &mut Canvas, art: &Art, bounds: Bounds, menu: &Menu, (
     draw_overlay(canvas, bounds, 0.65);
     Headline::new("VOIDSTRIKE", 150.0, Style::Huge, BLUE).draw(canvas, time - 0.3, time);
     if let Some(notice) = notice {
-        canvas.text_centered(notice, MID, 240.0, Style::Small, opaque(RED));
+        canvas.text_centered(notice, MID, 99.0, Style::Small, opaque(RED));
     }
 
     let kinds: [EnemyKind; 9] = std::array::from_fn(|i: usize| EnemyKind::ALL[i]);
@@ -440,13 +440,13 @@ const CODE_ROWS: [&str; 4] = ["1234567890", "QWERTYP", "ASDFGHJK", "ZXCVBNM"];
 const PAD_KEY: Vec2 = Vec2::new(78.0, 48.0);
 const PAD_WORD: f32 = 2.0 * PAD_KEY.x + PAD_GAP;
 const PAD_GAP: f32 = 9.0;
-const PAD_TOP: f32 = 258.0;
+const PAD_TOP: f32 = 318.0;
 
-/// Where what is typed goes, as tall as a key, and how wide the address and the code
-/// are.
-const FIELD_TOP: f32 = 189.0;
-const ADDRESS_WIDTH: f32 = 624.0;
-const CODE_WIDTH: f32 = 330.0;
+/// Where the address and the code being typed go, one under the other and as tall as
+/// a key, and how wide they are.
+const ADDRESS_TOP: f32 = 159.0;
+const CODE_TOP: f32 = 237.0;
+const FIELD_WIDTH: f32 = 624.0;
 
 /// A row of keys as wide as each says, side by side around the middle: where each is
 /// and how big.
@@ -472,8 +472,8 @@ fn join_keys(coding: bool) -> Vec<(JoinKey, Vec2, Vec2)> {
         return key_row(top(rows.len()), &[(JoinKey::Back, PAD_WORD)]);
     }
 
-    let mut keys: Vec<(JoinKey, Vec2, Vec2)> =
-        key_row(FIELD_TOP, &[(JoinKey::Address, ADDRESS_WIDTH), (JoinKey::Code, CODE_WIDTH)]);
+    let mut keys: Vec<(JoinKey, Vec2, Vec2)> = key_row(ADDRESS_TOP, &[(JoinKey::Address, FIELD_WIDTH)]);
+    keys.extend(key_row(CODE_TOP, &[(JoinKey::Code, FIELD_WIDTH)]));
     for (i, row) in rows.into_iter().enumerate() {
         let letters: Vec<(JoinKey, f32)> = row.chars().map(|c: char| (JoinKey::Letter(c), PAD_KEY.x)).collect();
         keys.extend(key_row(top(i), &letters));
@@ -504,7 +504,7 @@ pub fn join_key_at(cursor: Vec2, coding: bool) -> Option<JoinKey> {
 /// and `notice` under it if joining went wrong.
 pub fn draw_join(canvas: &mut Canvas, bounds: Bounds, form: &JoinForm, (notice, time): (Option<&str>, f32)) {
     draw_overlay(canvas, bounds, MENU_SHADE);
-    Headline::new("JOIN", 90.0, Style::Large, BLUE).draw(canvas, f32::MAX, time);
+    Headline::new("JOIN", 48.0, Style::Large, BLUE).draw(canvas, f32::MAX, time);
 
     let caret: &str = if (time * 2.0).fract() < 0.5 { "_" } else { " " };
     let field = |text: &str, typing: bool| -> (String, Style, Color, Color) {
@@ -542,14 +542,14 @@ pub fn draw_join(canvas: &mut Canvas, bounds: Bounds, form: &JoinForm, (notice, 
     }
 
     if let Some(notice) = notice {
-        canvas.text_centered(notice, MID, 561.0, Style::Small, opaque(RED));
+        canvas.text_centered(notice, MID, 612.0, Style::Small, opaque(RED));
     }
     if cfg!(target_arch = "wasm32") {
         let hint: &str = "TO JOIN FROM A BROWSER, OPEN THE INVITE THE HOST SHOWS";
         canvas.text_centered(hint, MID, VIEW_SIZE.y / 2.0, Style::Small, opaque(GOLD));
     } else {
         let hint: &str = "TYPE THEM, THEN ENTER   TAB: SWITCH   ESC: BACK";
-        canvas.text_centered(hint, MID, 612.0, Style::Fine, DIM);
+        canvas.text_centered(hint, MID, 648.0, Style::Fine, DIM);
     }
 }
 
@@ -1200,8 +1200,8 @@ mod tests {
 
     #[test]
     fn the_longest_address_and_code_fit_where_they_show() {
-        assert!(Style::Medium.width("255.255.255.255:65535_") < ADDRESS_WIDTH);
-        assert!(Style::Medium.width("W7K3M9QX2B_") < CODE_WIDTH);
+        assert!(Style::Medium.width("255.255.255.255:65535_") < FIELD_WIDTH);
+        assert!(Style::Medium.width("W7K3M9QX2B_") < FIELD_WIDTH);
         let line: &str = "TELL YOUR CREW TO JOIN 255.255.255.255:65535   CODE W7K3M9QX2B";
         assert!(Style::Small.width(line) < VIEW_SIZE.x);
     }
