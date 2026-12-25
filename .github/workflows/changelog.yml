@@ -1,0 +1,33 @@
+name: Changelog
+
+# Apart from ci.yml, so that a label coming or going doesn't run the whole test suite again.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changelog:
+    name: Check the Changelog
+    runs-on: ubuntu-latest
+
+    steps:
+      # The pull request's merge commit and its parents, to compare it with the base.
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Test the Check Itself
+        run: bash .github/changelog_test.sh
+
+      - name: Require an Entry for Changes to the Game
+        run: bash .github/changelog.sh pull-request
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}

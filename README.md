@@ -117,6 +117,8 @@ cargo run --config 'patch."https://github.com/Redixel-Team/Redixel".redixel.path
 This rewrites `Cargo.lock`, so restore it with `git checkout Cargo.lock` before committing.
 
 Pushing a `v*` tag builds the game for Windows, macOS, Linux and Android and attaches it to a release, with that version's section of [CHANGELOG.md](CHANGELOG.md) as its notes.
+The release fails before building anything unless the tag is the version in `Cargo.toml` and that section exists.
+A pull request that changes `src/` or `assets/` has to change `CHANGELOG.md` too, or carry the `skip-changelog` label.
 The macOS build is not signed, so open it the first time with a right click and _Open_.
 The Linux build needs ALSA (`libasound2`), and runs on distributions as old as Ubuntu 20.04, Debian 10 and RHEL 8.
 
