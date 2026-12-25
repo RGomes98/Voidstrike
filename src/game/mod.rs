@@ -321,6 +321,27 @@ impl Voidstrike {
         }
     }
 
+    /// Starts over on one side of a run flown together, already in `world` if its host
+    /// no longer lets others aboard and in the lobby otherwise, for `fuzz/` to drive.
+    #[doc(hidden)]
+    pub fn board(&mut self, link: Link, world: World) {
+        let phase: Phase = match &link {
+            Link::Host(host) if !host.open => Phase::Playing,
+            _ => Phase::Lobby {
+                menu: Menu::new(MENU_LOCK),
+                mode: crate::world::RunMode::Campaign,
+            },
+        };
+        *self = Self {
+            world,
+            phase,
+            link: Some(link),
+            art: self.art.take(),
+            audio: self.audio.take(),
+            ..Self::new()
+        };
+    }
+
     fn demo() -> World {
         let mut world: World = World::new(0, Ship::Vanguard, DEMO_WAVE);
         world.demo = true;
