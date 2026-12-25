@@ -15,8 +15,9 @@ use crate::{
             Attack, CLOUD_LIFE, CLOUD_RADIUS, Cast, Cloud, JET_LENGTH, LEAP_HEIGHT, SHELL_ARC, SLAM_LOCK, Shell,
             ZONE_RADIUS,
         },
-        enemy::{ARMOR_GAP, BEAM_WARNING, Enemy, EnemyKind, EnemyStats, MIRROR_SPAN, Mode},
+        enemy::{ARMOR_GAP, BEAM_WARNING, Enemy, MIRROR_SPAN, Mode},
         genesis::Weather,
+        kind::{EnemyKind, EnemyStats},
     },
     gfx::{
         art::{Art, Place, Sprite},

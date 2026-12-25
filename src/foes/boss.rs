@@ -7,7 +7,7 @@ use redixel::prelude::Vec2;
 
 use crate::{
     common::{ARENA_SIZE, Rng, from_angle},
-    foes::enemy::{EnemyKind, Guard},
+    foes::kind::{EnemyKind, Guard},
     run::sector::Rule,
     world::arena::Arena,
 };

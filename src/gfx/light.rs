@@ -10,7 +10,8 @@ use crate::{
     common::{BEAM_LENGTH, BLAST_RADIUS, PIXEL, Rgb, from_angle, opaque},
     foes::{
         boss::{Attack, CLOUD_RADIUS, ZONE_RADIUS},
-        enemy::{Enemy, EnemyKind, EnemyStats, Mode},
+        enemy::{Enemy, Mode},
+        kind::{EnemyKind, EnemyStats},
     },
     gfx::render::DARKEST,
     run::sector::Rule,

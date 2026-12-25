@@ -4,7 +4,7 @@
 use std::{fs, path::PathBuf};
 
 use voidstrike::{
-    foes::enemy::EnemyKind,
+    foes::kind::EnemyKind,
     net::{Berth, InputState, Stage, ToCrew, ToHost, pack},
     run::{
         relic::Relic,

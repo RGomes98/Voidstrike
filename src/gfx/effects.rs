@@ -7,7 +7,7 @@ use redixel::prelude::{Color, Vec2};
 
 use crate::{
     common::{PIXEL, Rgb, from_angle, opaque},
-    foes::enemy::EnemyKind,
+    foes::kind::EnemyKind,
     gfx::{
         art::{Art, Sprite},
         light::{Lamp, Shine},

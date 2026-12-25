@@ -862,7 +862,7 @@ pub fn stop_at_domes(mut path: Vec<Vec2>, domes: &[(Vec2, f32)], origin: Vec2) -
 mod tests {
     use super::*;
     use crate::{
-        foes::enemy::EnemyKind,
+        foes::kind::EnemyKind,
         run::deck::Card,
         world::{
             PlayerInput,

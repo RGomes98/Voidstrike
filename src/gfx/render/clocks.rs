@@ -215,7 +215,7 @@ pub(super) fn pull_progress(elapsed: f32, lead: f32) -> f32 {
 mod tests {
     use super::*;
     use crate::{
-        foes::enemy::EnemyKind,
+        foes::kind::EnemyKind,
         ships::device::{Device, DeviceKind},
         world::tests::{add_enemy, empty_world},
     };

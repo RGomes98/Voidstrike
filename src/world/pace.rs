@@ -269,7 +269,7 @@ pub(crate) mod tests {
         common::ASTEROID_WARNING,
         foes::{
             boss::{Attack, CLOUD_LIFE, CLOUD_RADIUS, Cast, Cloud, SHELL_FLIGHT, Shell},
-            enemy::{EnemyKind, Guard},
+            kind::{EnemyKind, Guard},
         },
         gfx::effects::Burn,
         ships::{ship::Ship, weapon::Bullet},

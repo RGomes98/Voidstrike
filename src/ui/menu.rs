@@ -2,7 +2,7 @@ use redixel::prelude::{Blend, Color, GameContext, Vec2};
 
 use crate::{
     common::{PIXEL, Rgb, VIEW_SIZE, opaque},
-    foes::{enemy::EnemyKind, genesis},
+    foes::{genesis, kind::EnemyKind},
     game::{
         Action,
         online::{Invite, LobbyView, PAD_KEYS},

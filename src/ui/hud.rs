@@ -4,10 +4,7 @@ use redixel::prelude::{Camera2d, Color, Layer, Vec2};
 
 use crate::{
     common::{BOSS_EVERY, FINAL_WAVE, PIXEL, Rgb, VIEW_SIZE, WAVE_CLEAR_DELAY, from_angle, opaque},
-    foes::{
-        enemy::{Enemy, WaveEvent},
-        genesis,
-    },
+    foes::{enemy::Enemy, genesis, wave::WaveEvent},
     gfx::art::{Art, THEMES, theme_of},
     run::{sector::Rule, upgrade::Upgrade},
     ships::{quirk::Perk, weapon::WeaponType},

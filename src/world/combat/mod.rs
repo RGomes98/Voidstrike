@@ -7,7 +7,10 @@ use redixel::prelude::Vec2;
 
 use crate::{
     common::{ARENA_SIZE, CHARGE_FULL_BONUS, PLAYER_SIZE, Rgb, Rng, distance_to_segment, from_angle, squares_overlap},
-    foes::enemy::{Enemy, EnemyKind, SEGMENT_SIZE},
+    foes::{
+        enemy::{Enemy, SEGMENT_SIZE},
+        kind::EnemyKind,
+    },
     gfx::effects::{Burn, CRIT_COLOR, CRIT_WORD, Effects},
     run::{deck::Ascent, relic::Relic, upgrade::Upgrade},
     ships::{

@@ -5,8 +5,9 @@ use redixel::prelude::{Color, GameContext, TextureId, TextureRegion, Vec2};
 use crate::{
     common::{BOSS_EVERY, PIXEL, Rgb, VIEW_SIZE, from_angle, opaque},
     foes::{
-        enemy::{Ailment, EnemyKind},
+        enemy::Ailment,
         genesis::{Picture, Scene, Weather},
+        kind::EnemyKind,
     },
     game::Action,
     run::{

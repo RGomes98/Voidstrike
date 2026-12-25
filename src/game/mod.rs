@@ -7,7 +7,7 @@ pub mod online;
 use crate::{
     audio::{Audio, Sfx, Track},
     common::{PIXEL, Rgb},
-    foes::enemy::WaveEvent,
+    foes::wave::WaveEvent,
     gfx::{art::Art, light::Lightmap, render},
     net::{Stage, link::Link},
     run::{

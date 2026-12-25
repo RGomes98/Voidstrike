@@ -11,7 +11,8 @@ use crate::{
     common::Rgb,
     foes::{
         boss::{Cast, Cloud, SHELL_FLIGHT, Shell},
-        enemy::{Enemy, EnemyKind, Guard, Mode},
+        enemy::{Enemy, Mode},
+        kind::{EnemyKind, Guard},
     },
     gfx::effects::{Fx, MOST_PARTICLES},
     run::{
@@ -272,7 +273,7 @@ pub struct WaveState {
     pub wave:   u32,
     pub voyage: Option<VoyageState>,
     pub arena:  u64,
-    pub event:  crate::foes::enemy::WaveEvent,
+    pub event:  crate::foes::wave::WaveEvent,
     pub risky:  bool,
 }
 

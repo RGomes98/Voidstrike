@@ -15,10 +15,9 @@ use crate::{
     },
     foes::{
         boss::{self, Attack, CLOUD_HIT, CLOUD_LIFE, CLOUD_RADIUS, Cast, Cloud, SHELL_FLIGHT, Shell, ZONE_RADIUS},
-        enemy::{
-            ELITE_SCORE, Enemy, EnemyKind, EnemyStats, Guard, Intent, MAX_EGGS, Mode, SEGMENT_SIZE, WaveEvent,
-            elite_chance, ferocity, plan_wave, toughness,
-        },
+        enemy::{ELITE_SCORE, Enemy, Intent, MAX_EGGS, Mode, SEGMENT_SIZE},
+        kind::{EnemyKind, EnemyStats, Guard},
+        wave::{WaveEvent, elite_chance, ferocity, plan_wave, toughness},
     },
     gfx::effects::{Burn, Effects, ParticleProps, Size},
     run::{

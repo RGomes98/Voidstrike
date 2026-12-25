@@ -7,7 +7,7 @@ use redixel::prelude::Vec2;
 
 use crate::{
     common::{PLAYER_SIZE, VENOM_LIMIT, VENOM_TIME, distance_to_segment, from_angle},
-    foes::enemy::{Enemy, EnemyKind},
+    foes::{enemy::Enemy, kind::EnemyKind},
     run::{relic::Relic, upgrade::Upgrade},
     ships::weapon::{Bullet, WeaponType},
     world::{Cue, World},

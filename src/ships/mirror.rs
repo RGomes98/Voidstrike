@@ -216,7 +216,7 @@ impl World {
 mod tests {
     use super::*;
     use crate::{
-        foes::enemy::{EnemyKind, Guard},
+        foes::kind::{EnemyKind, Guard},
         ships::ship::Ship,
         world::tests::{DT, add_enemy, world_with},
     };
