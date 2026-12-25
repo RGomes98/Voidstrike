@@ -272,7 +272,7 @@ pub fn draw_title(canvas: &mut Canvas, art: &Art, bounds: Bounds, menu: &Menu, (
     draw_overlay(canvas, bounds, 0.65);
     Headline::new("VOIDSTRIKE", 150.0, Style::Huge, BLUE).draw(canvas, time - 0.3, time);
     if let Some(notice) = notice {
-        canvas.text_centered(notice, MID, 240.0, Style::Small, opaque(RED));
+        canvas.text_centered(notice, MID, 99.0, Style::Small, opaque(RED));
     }
 
     let kinds: [EnemyKind; 9] = std::array::from_fn(|i: usize| EnemyKind::ALL[i]);

@@ -26,6 +26,7 @@ and the game follows [Semantic Versioning](https://semver.org/): while it is in
 - **Co-op:** the whole crew, and not only the host, sees a Burster blink before it blows up, and beams bend the way they really do where time runs slow.
 - **Co-op:** a guest whose game stops answering, or sends far too much, no longer slows down or crashes the host's.
 - **Co-op:** an invite works for guests whose clock is up to a day behind the host's.
+- **Co-op:** on the title screen, the notice of a failed connection no longer covers the name of the game.
 
 ## [0.2.0]
 
