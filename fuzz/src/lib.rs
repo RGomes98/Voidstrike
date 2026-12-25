@@ -77,7 +77,7 @@ pub fn host(data: &[u8]) {
         };
         if start & 4 != 0 {
             while !world.wave_cleared() {
-                world.queue.clear();
+                world.arrivals.queue.clear();
                 world.enemies.clear();
                 world.step_crew(STEP as f32, &[]);
             }

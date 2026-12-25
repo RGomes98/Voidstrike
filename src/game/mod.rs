@@ -7,7 +7,7 @@ pub mod online;
 use crate::{
     audio::{Audio, Sfx, Track},
     common::{PIXEL, Rgb},
-    foes::enemy::WaveEvent,
+    foes::wave::WaveEvent,
     gfx::{art::Art, light::Lightmap, render},
     net::{Stage, link::Link},
     run::{
@@ -273,7 +273,7 @@ pub struct Voidstrike {
     numbers:    bool,
     fps_limit:  Option<u32>,
     slowed:     bool,
-    clocks:     render::Clocks,
+    clocks:     render::clocks::Clocks,
     light:      Lightmap,
     art:        Option<Art>,
     audio:      Option<Audio>,
@@ -303,7 +303,7 @@ impl Voidstrike {
             numbers:    false,
             fps_limit:  None,
             slowed:     false,
-            clocks:     render::Clocks::default(),
+            clocks:     render::clocks::Clocks::default(),
             light:      Lightmap::new(),
             art:        None,
             audio:      None,
@@ -444,7 +444,7 @@ impl Voidstrike {
     fn bend_music(&mut self, ctx: &mut dyn GameContext<Action>) {
         let player: &Player = &self.world.players[self.me];
         let slowed: bool =
-            matches!(self.phase, Phase::Playing) && player.boosting && player.loadout.ship == Ship::Chrono;
+            matches!(self.phase, Phase::Playing) && player.ability.active && player.loadout.ship == Ship::Chrono;
         if std::mem::replace(&mut self.slowed, slowed) != slowed {
             let (speed, fade): (f32, f32) = if slowed { SLOW_MUSIC } else { (1.0, 0.5) };
             ctx.set_music_speed(speed, fade);
@@ -651,7 +651,7 @@ impl Voidstrike {
         if let Some(way) = chosen {
             let route: Sector = routes[way].clone();
             self.sound(ctx, Sfx::Warp, 0.8);
-            self.world.crossing = Some(self.world.voyage.is_none() && !route.stopover);
+            self.world.crossroads.crossing = Some(self.world.voyage.is_none() && !route.stopover);
             if !route.stopover {
                 self.world.embark(route.clone());
             }
@@ -721,9 +721,9 @@ impl Voidstrike {
             return Phase::between_waves();
         }
 
-        self.world.relic_due =
+        self.world.crossroads.relic_due =
             self.world.risk_wave || (self.world.event == WaveEvent::Boss && self.world.roll_boss_relic());
-        if self.world.relic_due {
+        if self.world.crossroads.relic_due {
             self.world.make_up_for_relics();
             self.share_loadouts(ctx);
         }
@@ -754,7 +754,7 @@ impl Voidstrike {
             }
             self.play_card(table.cards[index]);
             self.pick_card(ctx, index);
-            if std::mem::take(&mut self.world.relic_due) {
+            if std::mem::take(&mut self.world.crossroads.relic_due) {
                 self.sound(ctx, Sfx::Reveal, 0.7);
                 return Phase::relics(self.world.relics_for(self.me));
             }
@@ -951,9 +951,9 @@ impl Voidstrike {
         use crate::run::stop::Stop;
         match stop {
             Some(Stop::Workshop) => self.world.rework(),
-            Some(Stop::Risk) => self.world.risky = true,
+            Some(Stop::Risk) => self.world.crossroads.risky = true,
             Some(Stop::Merchant) => {
-                self.world.relic_due = false;
+                self.world.crossroads.relic_due = false;
                 self.open_shops(ctx);
                 self.sound(ctx, Sfx::Deal, 0.6);
                 return Phase::shop(self.world.wares(self.me));
@@ -974,7 +974,7 @@ impl Voidstrike {
     /// Starts the next wave on the way chosen: beyond known space with its
     /// overture, into a new sector with its briefing, or straight on.
     fn depart(&mut self, ctx: &mut dyn GameContext<Action>) -> Phase {
-        let leaving: bool = self.world.crossing.unwrap_or(false);
+        let leaving: bool = self.world.crossroads.crossing.unwrap_or(false);
         let beyond: bool = self.world.voyage.is_some();
         self.next_wave(ctx);
         match () {
@@ -987,7 +987,7 @@ impl Voidstrike {
     /// Goes on from the upgrades to the next wave, or to the ways out of the
     /// sector first, on the game running the run.
     fn onward(&mut self, ctx: &mut dyn GameContext<Action>) -> Phase {
-        if self.world.crossing.is_some() {
+        if self.world.crossroads.crossing.is_some() {
             return self.depart(ctx);
         }
         if self.world.at_crossroads() {
@@ -1295,7 +1295,7 @@ impl Game for Voidstrike {
         let before: Option<Stage> = phase.stage();
         self.hit_mark = (self.hit_mark - dt).max(0.0);
         self.kill_mark = (self.kill_mark - dt).max(0.0);
-        self.world.players[self.me].charge_held &= ctx.input().held(Action::Charge) || matches!(phase, Phase::Playing);
+        self.world.players[self.me].charge.held &= ctx.input().held(Action::Charge) || matches!(phase, Phase::Playing);
         self.phase = self.advance(phase, ctx, dt);
         self.bend_music(ctx);
         self.announce(before, ctx);
@@ -1381,19 +1381,22 @@ impl Game for Voidstrike {
         if self.pad.active && battle {
             let look: Look = Look {
                 color:  world.ship_color(self.me),
-                charge: world.players[self.me].charge,
-                spare:  [Some(world.players[self.me].base), world.players[self.me].special]
-                    .into_iter()
-                    .flatten()
-                    .find(|w: &WeaponType| *w != world.players[self.me].weapon()),
+                charge: world.players[self.me].charge.level,
+                spare:  [
+                    Some(world.players[self.me].arms.base),
+                    world.players[self.me].arms.special,
+                ]
+                .into_iter()
+                .flatten()
+                .find(|w: &WeaponType| *w != world.players[self.me].weapon()),
             };
             touch::draw(&mut canvas, art, &self.pad, frame.bounds, &look);
         }
         if let Some(cursor) = frame.cursor.filter(|_: &Vec2| battle && !self.pad.active) {
             let player: &Player = &world.players[self.me];
             let weapon: WeaponType = player.weapon();
-            let rest: f32 = player.charge_rest / player.loadout.charge_rest();
-            hud::draw_lock(&mut canvas, cursor, (player.charge, rest), weapon.color(), time);
+            let rest: f32 = player.charge.rest / player.loadout.charge_rest();
+            hud::draw_lock(&mut canvas, cursor, (player.charge.level, rest), weapon.color(), time);
             Crosshair {
                 weapon,
                 kick: (player.shoot_cooldown / weapon.stats().cooldown).clamp(0.0, 1.0),

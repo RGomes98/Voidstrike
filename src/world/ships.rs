@@ -8,12 +8,13 @@ impl World {
     /// `charge`, leaving whatever charge the ship had as it was.
     pub(super) fn fire_at_once(&mut self, pilot: usize, charge: f32) {
         let player: &mut Player = &mut self.players[pilot];
-        let kept: (f32, f32, f32, bool) = (player.charge, player.charge_rest, player.ammo, player.spare_charge);
-        player.charge = charge;
-        player.spare_charge = false;
+        let kept: (f32, f32, f32, bool) =
+            (player.charge.level, player.charge.rest, player.arms.ammo, player.charge.spare);
+        player.charge.level = charge;
+        player.charge.spare = false;
         self.release_charge(pilot);
         let player: &mut Player = &mut self.players[pilot];
-        (player.charge, player.charge_rest, player.ammo, player.spare_charge) = kept;
+        (player.charge.level, player.charge.rest, player.arms.ammo, player.charge.spare) = kept;
     }
 
     /// Counts down to what a ship does over again by itself: a lamprey's pulse, and
@@ -30,8 +31,8 @@ impl World {
 
     /// Switches between the ship's own weapon and the one carried besides it.
     pub(super) fn swap_weapon(&mut self, pilot: usize) {
-        if self.players[pilot].special.is_some() {
-            self.players[pilot].special_drawn = !self.players[pilot].special_drawn;
+        if self.players[pilot].arms.special.is_some() {
+            self.players[pilot].arms.drawn = !self.players[pilot].arms.drawn;
             self.cue(Cue::Swap);
         }
     }
@@ -40,22 +41,22 @@ impl World {
         let player: &mut Player = &mut self.players[pilot];
         player.shoot_cooldown -= dt;
         player.invulnerable = (player.invulnerable - dt).max(0.0);
-        player.ambush = (player.ambush - dt).max(0.0);
-        player.charge_rest = (player.charge_rest - dt).max(0.0);
+        player.warp.ambush = (player.warp.ambush - dt).max(0.0);
+        player.charge.rest = (player.charge.rest - dt).max(0.0);
         player.rush = (player.rush - dt).max(0.0);
-        player.gulp = (player.gulp - dt * 4.0).max(0.0);
-        player.echo = (player.echo - dt).max(0.0);
-        player.warped = (player.warped - dt).max(0.0);
-        player.gorged = (player.gorged - dt).max(0.0);
-        player.unseen.1 = (player.unseen.1 - dt).max(0.0);
+        player.mouth.gulp = (player.mouth.gulp - dt * 4.0).max(0.0);
+        player.warp.echo = (player.warp.echo - dt).max(0.0);
+        player.warp.harvest = (player.warp.harvest - dt).max(0.0);
+        player.mouth.gorged = (player.mouth.gorged - dt).max(0.0);
+        player.warp.unseen.1 = (player.warp.unseen.1 - dt).max(0.0);
         player.scorched = (player.scorched - dt).max(0.0);
-        player.wounds.retain_mut(|wound: &mut (f32, f32)| {
+        player.rewind.wounds.retain_mut(|wound: &mut (f32, f32)| {
             wound.1 -= dt;
             wound.1 > 0.0
         });
-        let resting: bool = player.rewind_rest > 0.0;
-        player.rewind_rest = (player.rewind_rest - dt).max(0.0);
-        if resting && player.rewind_rest == 0.0 {
+        let resting: bool = player.rewind.rest > 0.0;
+        player.rewind.rest = (player.rewind.rest - dt).max(0.0);
+        if resting && player.rewind.rest == 0.0 {
             let above: Vec2 = player.pos - Vec2::Y * 40.0;
             let color: Rgb = self.ship_color(pilot);
             self.fx.spawn_popup(above, "REWIND READY".into(), color);
@@ -78,7 +79,7 @@ impl World {
         self.step_drones(pilot, dt);
 
         let faster: f32 = match self.players[pilot].loadout.ship {
-            _ if !self.players[pilot].boosting => 1.0,
+            _ if !self.players[pilot].ability.active => 1.0,
             Ship::Chrono | Ship::Lamprey => 1.0,
             Ship::Bulwark => GUARD_SPEED,
             _ => BOOST_SPEED,
@@ -117,7 +118,7 @@ impl World {
     /// through, if relics say so.
     fn step_boost_relics(&mut self, pilot: usize, trail_due: bool) {
         let player: &Player = &self.players[pilot];
-        if !player.boosting || player.loadout.ship != Ship::Vanguard {
+        if !player.ability.active || player.loadout.ship != Ship::Vanguard {
             return;
         }
         let pos: Vec2 = player.pos;
@@ -142,7 +143,7 @@ impl World {
     /// shield, if relics say so.
     pub(super) fn bend_shots(&mut self, pilot: usize, dt: f32) {
         let player: &Player = &self.players[pilot];
-        let draws: bool = player.boosting && player.loadout.holds(Relic::LightningRod);
+        let draws: bool = player.ability.active && player.loadout.holds(Relic::LightningRod);
         let (reach, turn): (f32, f32) = match draws {
             true => (ROD_REACH, ROD_TURN),
             false if player.loadout.holds(Relic::Lodestone) => (LODESTONE_REACH, -LODESTONE_TURN),
@@ -426,7 +427,7 @@ impl World {
     fn exhaust(&mut self, pilot: usize, dir: Vec2) {
         let player: &Player = &self.players[pilot];
         let jitter: Vec2 = Vec2::new(self.rng.signed(), self.rng.signed()) * 50.0;
-        let dashing: bool = player.boosting && !matches!(player.loadout.ship, Ship::Chrono | Ship::Lamprey);
+        let dashing: bool = player.ability.active && !matches!(player.loadout.ship, Ship::Chrono | Ship::Lamprey);
         let (color, speed): (Rgb, f32) = if dashing {
             (self.players[pilot].loadout.ship.stats().color, 320.0)
         } else {
@@ -443,8 +444,8 @@ impl World {
     /// Runs whatever the space bar does on this ship. They all draw on the same
     /// energy, which comes back a moment after.
     fn step_ability(&mut self, pilot: usize, dt: f32, dir: Vec2, held: bool) {
-        let pressed: bool = held && !self.players[pilot].ability_held;
-        self.players[pilot].ability_held = held;
+        let pressed: bool = held && !self.players[pilot].ability.held;
+        self.players[pilot].ability.held = held;
 
         match self.players[pilot].loadout.ship {
             Ship::Vanguard => {
@@ -452,13 +453,13 @@ impl World {
             }
             Ship::Bulwark => {
                 self.hold_ability(pilot, dt, held, dir);
-                if self.players[pilot].boosting {
+                if self.players[pilot].ability.active {
                     self.guard(pilot, dt);
                 }
             }
             Ship::Phantom => {
-                let free: bool = self.players[pilot].echo > 0.0;
-                if pressed && (free || self.players[pilot].energy >= self.players[pilot].loadout.warp_cost()) {
+                let free: bool = self.players[pilot].warp.echo > 0.0;
+                if pressed && (free || self.players[pilot].ability.energy >= self.players[pilot].loadout.warp_cost()) {
                     self.warp(pilot, dir);
                 }
             }
@@ -472,19 +473,19 @@ impl World {
             .iter()
             .any(|d: &Device| d.kind == DeviceKind::Dome && d.owner == pilot)
         {
-            self.players[pilot].energy_delay = BOOST_DELAY;
+            self.players[pilot].ability.delay = BOOST_DELAY;
         }
-        self.players[pilot].energy_delay -= dt;
-        if self.players[pilot].energy_delay <= 0.0 {
-            self.players[pilot].energy =
-                (self.players[pilot].energy + self.players[pilot].loadout.energy_regen() * dt).min(1.0);
+        self.players[pilot].ability.delay -= dt;
+        if self.players[pilot].ability.delay <= 0.0 {
+            self.players[pilot].ability.energy =
+                (self.players[pilot].ability.energy + self.players[pilot].loadout.energy_regen() * dt).min(1.0);
         }
     }
 
     /// Spends energy for as long as an ability is held down.
     fn hold_ability(&mut self, pilot: usize, dt: f32, wanted: bool, dir: Vec2) {
-        if wanted && !self.players[pilot].boosting && self.players[pilot].energy >= BOOST_MINIMUM {
-            self.players[pilot].boosting = true;
+        if wanted && !self.players[pilot].ability.active && self.players[pilot].ability.energy >= BOOST_MINIMUM {
+            self.players[pilot].ability.active = true;
             match self.players[pilot].loadout.ship {
                 Ship::Vanguard => self.start_boost(pilot, dir),
                 Ship::Chrono => self.open_field(pilot),
@@ -498,14 +499,14 @@ impl World {
         }
 
         let player: &mut Player = &mut self.players[pilot];
-        let before: bool = player.boosting;
-        player.boosting &= wanted && player.energy > 0.0;
-        let ended: bool = before && !player.boosting;
-        if player.boosting {
-            player.energy = (player.energy - player.loadout.energy_drain() * dt).max(0.0);
-            player.energy_delay = BOOST_DELAY;
+        let before: bool = player.ability.active;
+        player.ability.active &= wanted && player.ability.energy > 0.0;
+        let ended: bool = before && !player.ability.active;
+        if player.ability.active {
+            player.ability.energy = (player.ability.energy - player.loadout.energy_drain() * dt).max(0.0);
+            player.ability.delay = BOOST_DELAY;
         }
-        if player.boosting && player.loadout.has(Upgrade::HotCore) {
+        if player.ability.active && player.loadout.has(Upgrade::HotCore) {
             self.warm_charge(pilot, dt);
         }
         if ended {
@@ -517,14 +518,14 @@ impl World {
     /// trigger would.
     fn warm_charge(&mut self, pilot: usize, dt: f32) {
         let player: &mut Player = &mut self.players[pilot];
-        if player.charge >= 1.0 || player.charge_rest > 0.0 {
+        if player.charge.level >= 1.0 || player.charge.rest > 0.0 {
             return;
         }
         let gain: f32 = dt / player.loadout.charge_time();
-        player.charge += gain;
-        player.charge_kept += gain;
-        if player.charge >= 1.0 {
-            player.charge_spent = true;
+        player.charge.level += gain;
+        player.charge.kept += gain;
+        if player.charge.level >= 1.0 {
+            player.charge.spent = true;
             self.fill_charge(pilot);
         }
     }
@@ -650,7 +651,7 @@ impl World {
             if !self.players[pilot].riding {
                 continue;
             }
-            let held: bool = self.players[pilot].boosting && self.players[pilot].alive();
+            let held: bool = self.players[pilot].ability.active && self.players[pilot].alive();
             let comet: Option<(Vec2, Vec2, f32)> = self.own_comet(pilot, RIDE_REACH).filter(|_| held);
             let Some((at, vel, _)) = comet else {
                 let player: &mut Player = &mut self.players[pilot];
@@ -676,11 +677,11 @@ impl World {
 
     fn start_boost(&mut self, pilot: usize, dir: Vec2) {
         let player: &mut Player = &mut self.players[pilot];
-        let dodges: bool = player.energy >= DODGE_MINIMUM;
+        let dodges: bool = player.ability.energy >= DODGE_MINIMUM;
         if dodges {
             player.invulnerable = player.invulnerable.max(DODGE_TIME);
         }
-        player.energy -= BOOST_START;
+        player.ability.energy -= BOOST_START;
         player.vel += dir * BOOST_KICK;
 
         let color: Rgb = self.ship_color(pilot);
@@ -780,7 +781,7 @@ impl World {
             player.grudge = (player.grudge + held / GRUDGE_FULL).min(1.0);
         }
         if player.loadout.has(Upgrade::Absorber) {
-            player.energy = (player.energy + ABSORBED * caught.len() as f32).min(1.0);
+            player.ability.energy = (player.ability.energy + ABSORBED * caught.len() as f32).min(1.0);
         }
         let soaks: bool = self.players[pilot].loadout.has(Upgrade::Grudge);
         for spot in caught {
@@ -842,25 +843,25 @@ impl World {
         }
         let player: &mut Player = &mut self.players[pilot];
         player.pos = to;
-        if player.echo > 0.0 {
-            player.echo = 0.0;
+        if player.warp.echo > 0.0 {
+            player.warp.echo = 0.0;
         } else {
-            player.energy -= player.loadout.warp_cost();
+            player.ability.energy -= player.loadout.warp_cost();
             if player.loadout.holds(Relic::Echo) {
-                player.echo = ECHO_WINDOW;
+                player.warp.echo = ECHO_WINDOW;
             }
         }
-        player.energy_delay = BOOST_DELAY;
+        player.ability.delay = BOOST_DELAY;
         player.invulnerable = player.invulnerable.max(untouchable);
-        player.warped = HARVEST_WINDOW;
+        player.warp.harvest = HARVEST_WINDOW;
         if player.loadout.has(Upgrade::Blackout) {
-            player.unseen = (from, UNSEEN_TIME);
+            player.warp.unseen = (from, UNSEEN_TIME);
         }
         if player.loadout.has(Upgrade::ColdJump) {
-            player.charge_rest = 0.0;
+            player.charge.rest = 0.0;
         }
         if player.loadout.has(Upgrade::Ambush) {
-            player.ambush = AMBUSH_TIME;
+            player.warp.ambush = AMBUSH_TIME;
         }
         if player.loadout.has(Upgrade::NeedleStorm) {
             self.volley_round(pilot, (WeaponType::Needle, STORM_NEEDLES), 1.0);
@@ -936,38 +937,38 @@ impl World {
     /// the longer it was held. Held until full, the shot keeps instead, and
     /// fires at the next press. A tap fires nothing, whatever kills have charged.
     fn step_charge(&mut self, pilot: usize, dt: f32, held: bool, trail_due: bool) {
-        let pressed: bool = held && !self.players[pilot].charge_held;
-        let released: bool = !held && self.players[pilot].charge_held;
-        self.players[pilot].charge_held = held;
+        let pressed: bool = held && !self.players[pilot].charge.held;
+        let released: bool = !held && self.players[pilot].charge.held;
+        self.players[pilot].charge.held = held;
 
         if pressed {
-            self.players[pilot].charge_kept = self.players[pilot].charge;
-            self.players[pilot].charge_spent = self.players[pilot].charge >= 1.0;
-            if self.players[pilot].charge_spent && self.players[pilot].charge_rest <= 0.0 {
+            self.players[pilot].charge.kept = self.players[pilot].charge.level;
+            self.players[pilot].charge.spent = self.players[pilot].charge.level >= 1.0;
+            if self.players[pilot].charge.spent && self.players[pilot].charge.rest <= 0.0 {
                 self.release_charge(pilot);
             }
         }
 
-        if released && !self.players[pilot].charge_spent {
-            if self.players[pilot].charge - self.players[pilot].charge_kept >= CHARGE_MINIMUM {
+        if released && !self.players[pilot].charge.spent {
+            if self.players[pilot].charge.level - self.players[pilot].charge.kept >= CHARGE_MINIMUM {
                 self.release_charge(pilot);
             } else {
-                self.players[pilot].charge = self.players[pilot].charge_kept;
+                self.players[pilot].charge.level = self.players[pilot].charge.kept;
             }
         }
 
         if !self.players[pilot].charging() {
             return;
         }
-        self.players[pilot].charge =
-            (self.players[pilot].charge + dt / self.players[pilot].loadout.charge_time()).min(1.0);
+        self.players[pilot].charge.level =
+            (self.players[pilot].charge.level + dt / self.players[pilot].loadout.charge_time()).min(1.0);
         if trail_due {
             let angle: f32 = self.rng.unit() * TAU;
             let color: Rgb = self.players[pilot].weapon().color();
             self.fx.spawn_inflow(self.players[pilot].pos, 60.0, angle, color);
         }
-        if self.players[pilot].charge >= 1.0 {
-            self.players[pilot].charge_spent = true;
+        if self.players[pilot].charge.level >= 1.0 {
+            self.players[pilot].charge.spent = true;
             self.fill_charge(pilot);
         }
     }
@@ -975,21 +976,21 @@ impl World {
     /// Leaves a full charge in store.
     pub(crate) fn fill_charge(&mut self, pilot: usize) {
         let color: Rgb = self.players[pilot].weapon().color();
-        self.players[pilot].charge = 1.0;
-        self.players[pilot].spare_charge = self.players[pilot].loadout.has(Upgrade::TwinCell);
+        self.players[pilot].charge.level = 1.0;
+        self.players[pilot].charge.spare = self.players[pilot].loadout.has(Upgrade::TwinCell);
         self.fx.spawn_ring(self.players[pilot].pos, 60.0, color);
         self.fx.spawn_popup(self.players[pilot].pos, "READY!".into(), color);
         self.cue(Cue::ChargeReady);
     }
 
     fn step_aegis(&mut self, pilot: usize, dt: f32) {
-        if self.players[pilot].aegis || self.players[pilot].loadout.aegis_time().is_none() {
+        if self.players[pilot].aegis.up || self.players[pilot].loadout.aegis_time().is_none() {
             return;
         }
 
-        self.players[pilot].aegis_timer -= dt;
-        if self.players[pilot].aegis_timer <= 0.0 {
-            self.players[pilot].aegis = true;
+        self.players[pilot].aegis.timer -= dt;
+        if self.players[pilot].aegis.timer <= 0.0 {
+            self.players[pilot].aegis.up = true;
             self.fx
                 .spawn_ring(self.players[pilot].pos, 50.0, self.ship_color(pilot));
         }

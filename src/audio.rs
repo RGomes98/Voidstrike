@@ -2,7 +2,7 @@ use redixel::prelude::{GameContext, MusicOptions, SoundId};
 
 use crate::{
     common::BOSS_EVERY,
-    foes::enemy::{Enemy, WaveEvent},
+    foes::{enemy::Enemy, wave::WaveEvent},
     game::Action,
     ships::weapon::WeaponType,
     world::{Cue, World},
@@ -438,7 +438,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        foes::enemy::EnemyKind,
+        foes::kind::EnemyKind,
         world::{
             Player,
             tests::{add_enemy, empty_world},

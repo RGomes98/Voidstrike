@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     common::Rgb,
     foes::{
-        boss::{Cast, Cloud, SHELL_FLIGHT, Shell},
-        enemy::{Enemy, EnemyKind, Guard, Mode},
+        boss::{Cast, Cloud, Fallout, SHELL_FLIGHT, Shell},
+        enemy::{Enemy, Mode},
+        kind::{EnemyKind, Guard},
     },
     gfx::effects::{Fx, MOST_PARTICLES},
     run::{
@@ -20,15 +21,17 @@ use crate::{
         upgrade::{LoadoutState, Upgrade},
     },
     ships::{
-        device::{Device, DeviceKind},
+        device::{Device, DeviceKind, Rewind},
+        mirror::Mirror,
         quirk::Quirk,
         rivet::Rivet,
         ship::Ship,
-        tongue::{Lash, Leech, Reach},
+        tongue::{Lash, Leech, Mouth, Reach},
         weapon::{Bullet, WeaponType},
     },
     world::{
-        Asteroid, Beacon, Cue, Decoy, Hazard, Pickup, PickupKind, Player, PlayerInput, Portal, Revival, Stats, World,
+        Ability, Aegis, Arms, Arrivals, Asteroid, Beacon, Charge, Crossroads, Cue, Decoy, Hazard, Objective, Perils,
+        Pickup, PickupKind, Player, PlayerInput, Portal, Revival, Stats, Streak, Warp, World,
         pace::{Late, Paces},
     },
 };
@@ -272,7 +275,7 @@ pub struct WaveState {
     pub wave:   u32,
     pub voyage: Option<VoyageState>,
     pub arena:  u64,
-    pub event:  crate::foes::enemy::WaveEvent,
+    pub event:  crate::foes::wave::WaveEvent,
     pub risky:  bool,
 }
 
@@ -654,62 +657,84 @@ fn ship_state(p: &Player) -> ShipState {
         vel,
         facing,
         health,
-        energy,
-        charge,
-        charge_rest,
-        ammo,
+        arms:
+            Arms {
+                base,
+                special,
+                drawn: special_drawn,
+                quirk,
+                ammo,
+            },
+        ability:
+            Ability {
+                energy,
+                active: boosting,
+                // What the host flies the ship by: the crew sees what comes of it.
+                delay: _,
+                held: _,
+            },
+        charge:
+            Charge {
+                level: charge,
+                rest: charge_rest,
+                // Sent as `charging`, which is all there is to see of them.
+                held: _,
+                spent: _,
+                // What the host flies the ship by: the crew sees what comes of it.
+                spare: _,
+                kept: _,
+            },
+        aegis:
+            Aegis {
+                up: aegis,
+                // What the host flies the ship by: the crew sees what comes of it.
+                timer: _,
+            },
+        warp:
+            Warp {
+                unseen,
+                // What the host flies the ship by: the crew sees what comes of it.
+                ambush: _,
+                echo: _,
+                harvest: _,
+            },
+        mouth:
+            Mouth {
+                maw,
+                leech,
+                // Only for looks: elsewhere a lamprey's jaws don't snap shut as it swallows.
+                gulp: _,
+                // What the host flies the ship by: the crew sees what comes of it.
+                gorged: _,
+            },
+        mirror: Mirror {
+            left: mirror,
+            size: mirror_size,
+        },
         invulnerable,
         shoot_cooldown,
-        boosting,
-        aegis,
-        base,
-        special,
-        special_drawn,
-        quirk,
         hurt,
         revive,
         jolt,
         thrust,
         absent,
-        maw,
-        mirror,
-        mirror_size,
-        leech,
         grudge,
         riding,
-        unseen,
-        // Sent as `charging`, which is all there is to see of them.
-        charge_held: _,
-        charge_spent: _,
         // Sent apart: `ToCrew::Loadouts`, and `ToCrew::Stats` as the run ends.
         loadout: _,
         stats: _,
         // What the host flies the ship and deals its cards by: the crew sees what comes of it.
-        energy_delay: _,
-        ability_held: _,
-        ambush: _,
-        spare_charge: _,
-        charge_kept: _,
         volley: _,
         drone_cooldown: _,
-        aegis_timer: _,
         failsafe: _,
         rush: _,
-        echo: _,
-        warped: _,
         hourglass: _,
-        wounds: _,
-        rewind_rest: _,
-        gorged: _,
+        rewind: Rewind { wounds: _, rest: _ },
         deja: _,
         scorched: _,
         sight: _,
         souls: _,
         passed: _,
-        // Only for looks: elsewhere a lamprey's jaws don't snap shut as it swallows.
-        gulp: _,
-        // Nothing uses it.
-        bite: _,
     } = p;
     ShipState {
         pos: point(pos),
@@ -781,32 +806,32 @@ fn show_ship(player: &mut Player, state: &ShipState) {
     player.vel = vec(vel);
     player.facing = facing;
     player.health = health;
-    player.energy = energy;
-    player.charge = charge;
-    player.charge_rest = charge_rest;
-    player.ammo = ammo;
+    player.ability.energy = energy;
+    player.charge.level = charge;
+    player.charge.rest = charge_rest;
+    player.arms.ammo = ammo;
     player.invulnerable = invulnerable;
     player.shoot_cooldown = shoot_cooldown;
-    player.boosting = boosting;
-    player.aegis = aegis;
-    player.base = base;
-    player.special = special;
-    player.special_drawn = special_drawn;
-    player.quirk = quirk;
+    player.ability.active = boosting;
+    player.aegis.up = aegis;
+    player.arms.base = base;
+    player.arms.special = special;
+    player.arms.drawn = special_drawn;
+    player.arms.quirk = quirk;
     player.hurt = player.hurt.max(hurt);
     player.revive = revive;
     player.jolt = player.jolt.max(jolt);
     player.thrust = vec(thrust);
     player.absent = absent;
-    player.maw = maw;
-    player.mirror = mirror;
-    player.mirror_size = mirror_size;
+    player.mouth.maw = maw;
+    player.mirror.left = mirror;
+    player.mirror.size = mirror_size;
     player.grudge = grudge;
     player.riding = riding;
-    player.unseen = (vec(unseen.0), unseen.1);
-    player.charge_held = charging;
-    player.charge_spent = false;
-    player.leech = leech.map(|boss: u32| Leech {
+    player.warp.unseen = (vec(unseen.0), unseen.1);
+    player.charge.held = charging;
+    player.charge.spent = false;
+    player.mouth.leech = leech.map(|boss: u32| Leech {
         boss,
         offset: Vec2::ZERO,
         left: 1.0,
@@ -820,58 +845,77 @@ fn show_ship(player: &mut Player, state: &ShipState) {
         vel: _,
         facing: _,
         health: _,
-        energy: _,
-        charge: _,
-        charge_rest: _,
-        ammo: _,
+        arms:
+            Arms {
+                base: _,
+                special: _,
+                drawn: _,
+                quirk: _,
+                ammo: _,
+            },
+        ability:
+            Ability {
+                energy: _,
+                active: _,
+                // Not sent: see `ship_state`.
+                delay: _,
+                held: _,
+            },
+        charge:
+            Charge {
+                level: _,
+                rest: _,
+                held: _,
+                spent: _,
+                // Not sent: see `ship_state`.
+                spare: _,
+                kept: _,
+            },
+        aegis: Aegis {
+            up: _,
+            // Not sent: see `ship_state`.
+            timer: _,
+        },
+        warp:
+            Warp {
+                unseen: _,
+                // Not sent: see `ship_state`.
+                ambush: _,
+                echo: _,
+                harvest: _,
+            },
+        mouth:
+            Mouth {
+                maw: _,
+                leech: _,
+                // Not sent: see `ship_state`.
+                gulp: _,
+                gorged: _,
+            },
+        mirror: Mirror { left: _, size: _ },
         invulnerable: _,
         shoot_cooldown: _,
-        boosting: _,
-        aegis: _,
-        base: _,
-        special: _,
-        special_drawn: _,
-        quirk: _,
         hurt: _,
         revive: _,
         jolt: _,
         thrust: _,
         absent: _,
-        maw: _,
-        mirror: _,
-        mirror_size: _,
-        leech: _,
         grudge: _,
         riding: _,
-        unseen: _,
-        charge_held: _,
-        charge_spent: _,
         // Not sent with the rest: see `ship_state`.
         loadout: _,
         stats: _,
-        energy_delay: _,
-        ability_held: _,
-        ambush: _,
-        spare_charge: _,
-        charge_kept: _,
         volley: _,
         drone_cooldown: _,
-        aegis_timer: _,
         failsafe: _,
         rush: _,
-        echo: _,
-        warped: _,
         hourglass: _,
-        wounds: _,
-        rewind_rest: _,
-        gorged: _,
+        rewind: Rewind { wounds: _, rest: _ },
         deja: _,
         scorched: _,
         sight: _,
         souls: _,
         passed: _,
-        gulp: _,
-        bite: _,
     } = player;
 }
 
@@ -1278,22 +1322,35 @@ impl World {
             time,
             wave_time,
             score,
-            combo,
-            combo_timer,
             clear_timer,
-            hole,
+            streak:
+                Streak {
+                    kills: combo,
+                    timer: combo_timer,
+                    // Sent as the run ends: `ToCrew::Stats`.
+                    best: _,
+                },
+            perils:
+                Perils {
+                    hole,
+                    ref mines,
+                    // What the host runs the fight by: the crew sees and hears what comes of it.
+                    mine_timer: _,
+                    storm_timer: _,
+                },
+            fallout:
+                Fallout {
+                    ref clouds,
+                    ref zones,
+                    ref sweeps,
+                    ref shells,
+                },
+            objective: Objective { ref beacon, hunt_timer },
             guard,
-            ref mines,
             ref players,
             ref enemies,
             ref husks,
-            ref clouds,
-            ref zones,
-            ref sweeps,
-            ref shells,
             ref revivals,
-            ref beacon,
-            hunt_timer,
             ref embers,
             ref bullets,
             ref pickups,
@@ -1316,8 +1373,6 @@ impl World {
             // Sent apart, for none to be lost: `ToCrew::Events`.
             fx: _,
             cues: _,
-            // Sent as the run ends: `ToCrew::Stats`.
-            best_combo: _,
             // What the host runs the fight by: the crew sees and hears what comes of it.
             blasts: _,
             echoes: _,
@@ -1328,18 +1383,22 @@ impl World {
             combos: _,
             freeze: _,
             flow: _,
-            queue: _,
-            spawn_timer: _,
-            asteroid_timer: _,
-            weapon_timer: _,
-            mine_timer: _,
-            storm_timer: _,
+            arrivals:
+                Arrivals {
+                    queue: _,
+                    spawn_timer: _,
+                    asteroid_timer: _,
+                    weapon_timer: _,
+                },
             next_id: _,
             // What the host settles between waves, telling the crew with the cards and the ways out.
-            crossing: _,
-            risky: _,
-            relic_due: _,
-            boss_relic: _,
+            crossroads:
+                Crossroads {
+                    crossing: _,
+                    risky: _,
+                    relic_due: _,
+                    boss_relic: _,
+                },
             // Each copy of the run has its own, for its own effects or for playing itself.
             rng: _,
             trail_timer: _,
@@ -1539,12 +1598,12 @@ impl World {
         self.time = time;
         self.wave_time = wave_time;
         self.score = score;
-        self.combo = combo;
-        self.combo_timer = combo_timer;
+        self.streak.kills = combo;
+        self.streak.timer = combo_timer;
         self.clear_timer = clear_timer;
-        self.hole = hole.map(vec);
+        self.perils.hole = hole.map(vec);
         self.guard = guard;
-        self.mines = mines.iter().copied().map(vec).collect();
+        self.perils.mines = mines.iter().copied().map(vec).collect();
 
         for (player, ship) in self.players.iter_mut().zip(ships) {
             show_ship(player, ship);
@@ -1556,7 +1615,7 @@ impl World {
             let enemy: Enemy = restore(state, &mut old, wave, &mut self.rng);
             self.enemies.push(enemy);
         }
-        self.clouds = clouds
+        self.fallout.clouds = clouds
             .iter()
             .map(|&(pos, radius, life, anchor): &(Point, f32, f32, u32)| Cloud {
                 pos: vec(pos),
@@ -1565,9 +1624,9 @@ impl World {
                 anchor,
             })
             .collect();
-        self.zones = zones.iter().copied().map(vec).collect();
-        self.sweeps = sweeps.iter().map(|&(p, r): &(Point, f32)| (vec(p), r)).collect();
-        self.shells = shells
+        self.fallout.zones = zones.iter().copied().map(vec).collect();
+        self.fallout.sweeps = sweeps.iter().map(|&(p, r): &(Point, f32)| (vec(p), r)).collect();
+        self.fallout.shells = shells
             .iter()
             .map(|&(from, to, left): &(Point, Point, f32)| Shell {
                 from: vec(from),
@@ -1576,12 +1635,12 @@ impl World {
                 flight: SHELL_FLIGHT,
             })
             .collect();
-        self.beacon = beacon.map(|(pos, health, max): (Point, f32, f32)| Beacon {
+        self.objective.beacon = beacon.map(|(pos, health, max): (Point, f32, f32)| Beacon {
             pos: vec(pos),
             health,
             max,
         });
-        self.hunt_timer = hunt_timer;
+        self.objective.hunt_timer = hunt_timer;
         self.embers = embers
             .iter()
             .map(|&(pos, life): &(Point, f32)| (vec(pos), life, 0))
@@ -1696,22 +1755,38 @@ impl World {
             time: _,
             wave_time: _,
             score: _,
-            combo: _,
-            combo_timer: _,
             clear_timer: _,
-            hole: _,
+            streak:
+                Streak {
+                    kills: _,
+                    timer: _,
+                    // Not sent with the rest: see `snapshot`.
+                    best: _,
+                },
+            perils:
+                Perils {
+                    hole: _,
+                    mines: _,
+                    // Not sent with the rest: see `snapshot`.
+                    mine_timer: _,
+                    storm_timer: _,
+                },
+            fallout:
+                Fallout {
+                    clouds: _,
+                    zones: _,
+                    sweeps: _,
+                    shells: _,
+                },
+            objective: Objective {
+                beacon: _,
+                hunt_timer: _,
+            },
             guard: _,
-            mines: _,
             players: _,
             enemies: _,
             husks: _,
-            clouds: _,
-            zones: _,
-            sweeps: _,
-            shells: _,
             revivals: _,
-            beacon: _,
-            hunt_timer: _,
             embers: _,
             bullets: _,
             pickups: _,
@@ -1733,7 +1808,6 @@ impl World {
             risk_wave: _,
             fx: _,
             cues: _,
-            best_combo: _,
             blasts: _,
             echoes: _,
             caught: _,
@@ -1743,17 +1817,21 @@ impl World {
             combos: _,
             freeze: _,
             flow: _,
-            queue: _,
-            spawn_timer: _,
-            asteroid_timer: _,
-            weapon_timer: _,
-            mine_timer: _,
-            storm_timer: _,
+            arrivals:
+                Arrivals {
+                    queue: _,
+                    spawn_timer: _,
+                    asteroid_timer: _,
+                    weapon_timer: _,
+                },
+            crossroads:
+                Crossroads {
+                    crossing: _,
+                    risky: _,
+                    relic_due: _,
+                    boss_relic: _,
+                },
             next_id: _,
-            crossing: _,
-            risky: _,
-            relic_due: _,
-            boss_relic: _,
             rng: _,
             trail_timer: _,
             demo: _,
@@ -1832,7 +1910,7 @@ impl World {
         self.wings.clear();
         self.devices.clear();
         self.late.clear();
-        self.mines.clear();
+        self.perils.mines.clear();
         self.rivets.clear();
         self.lashes.clear();
     }
@@ -1845,7 +1923,7 @@ impl World {
             stats.rescued.retain(|ship: &u8| usize::from(*ship) < crew);
             player.stats = stats;
         }
-        self.best_combo = best_combo;
+        self.streak.best = best_combo;
     }
 }
 
@@ -2145,7 +2223,7 @@ mod tests {
         };
         replica.tally(vec![stats; 3], 7);
         assert_eq!(replica.players[0].stats.rescued, [1]);
-        assert_eq!(replica.best_combo, 7);
+        assert_eq!(replica.streak.best, 7);
     }
 
     #[test]
@@ -2250,7 +2328,7 @@ mod tests {
         assert!(stats.iter().any(|s: &Stats| s.dealt() > 0.0));
         let message: ToCrew = ToCrew::Stats {
             stats:      stats.clone(),
-            best_combo: host.best_combo,
+            best_combo: host.streak.best,
         };
         let Some(ToCrew::Stats {
             stats: sent,
@@ -2259,7 +2337,7 @@ mod tests {
         else {
             panic!("the stats did not cross");
         };
-        assert_eq!((sent, best_combo), (stats, host.best_combo));
+        assert_eq!((sent, best_combo), (stats, host.streak.best));
     }
 
     #[test]

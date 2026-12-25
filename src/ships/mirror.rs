@@ -39,26 +39,33 @@ const MIRROR_FORK_SHARE: f32 = 0.6;
 /// How much a saw-edged mirror does to a foe touching it, a second.
 const MIRROR_SAW: f32 = 90.0;
 
+/// The mirror a sentinel holds up: how much longer it does, and how big it is.
+#[derive(Default)]
+pub struct Mirror {
+    pub left: f32,
+    pub size: f32,
+}
+
 impl World {
     /// Has the ship `pilot` hold its disc up as a mirror, for longer and bigger
     /// the more `charge` it has.
     pub(crate) fn raise_mirror(&mut self, pilot: usize, charge: f32) {
         let player = &mut self.players[pilot];
-        player.mirror = MIRROR_TIME.0 + MIRROR_TIME.1 * charge;
-        player.mirror_size = MIRROR_RADIUS.0 + MIRROR_RADIUS.1 * charge;
+        player.mirror.left = MIRROR_TIME.0 + MIRROR_TIME.1 * charge;
+        player.mirror.size = MIRROR_RADIUS.0 + MIRROR_RADIUS.1 * charge;
         if player.loadout.has(Upgrade::SteadyMirror) {
-            player.mirror *= MIRROR_STEADY;
+            player.mirror.left *= MIRROR_STEADY;
         }
         if player.loadout.has(Upgrade::SplitDisc) {
-            player.mirror_size *= MIRROR_SPLIT;
+            player.mirror.size *= MIRROR_SPLIT;
         }
     }
 
     /// Where the mirror of the ship `pilot` is and how big, if it holds one up.
     pub fn mirror(&self, pilot: usize) -> Option<(Vec2, f32)> {
         let player = &self.players[pilot];
-        (player.mirror > 0.0 && player.alive())
-            .then(|| (player.pos + from_angle(player.facing) * MIRROR_AWAY, player.mirror_size))
+        (player.mirror.left > 0.0 && player.alive())
+            .then(|| (player.pos + from_angle(player.facing) * MIRROR_AWAY, player.mirror.size))
     }
 
     /// What stops beams, jets and breath: every dome, then every mirror held up.
@@ -112,10 +119,10 @@ impl World {
         let bites: bool = (before / MIRROR_BITE).floor() != (self.mirror_clock / MIRROR_BITE).floor();
         for pilot in 0..self.players.len() {
             let Some((center, radius)) = self.mirror(pilot) else {
-                self.players[pilot].mirror = 0.0;
+                self.players[pilot].mirror.left = 0.0;
                 continue;
             };
-            self.players[pilot].mirror -= dt;
+            self.players[pilot].mirror.left -= dt;
             self.send_back(pilot, center, radius, dt);
             if bites && self.players[pilot].loadout.has(Upgrade::SawEdge) {
                 self.grind_on_mirror(pilot, center, radius);
@@ -216,7 +223,7 @@ impl World {
 mod tests {
     use super::*;
     use crate::{
-        foes::enemy::{EnemyKind, Guard},
+        foes::kind::{EnemyKind, Guard},
         ships::ship::Ship,
         world::tests::{DT, add_enemy, world_with},
     };

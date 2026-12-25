@@ -255,7 +255,7 @@ fn large_glyph(c: char) -> Option<[u8; ROWS]> {
 mod tests {
     use super::*;
     use crate::{
-        foes::enemy::WaveEvent,
+        foes::wave::WaveEvent,
         gfx::art::THEMES,
         run::upgrade::{Info, Upgrade},
         ships::{ship::Ship, weapon::WeaponType},

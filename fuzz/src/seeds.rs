@@ -4,7 +4,7 @@
 use std::{fs, path::PathBuf};
 
 use voidstrike::{
-    foes::enemy::EnemyKind,
+    foes::kind::EnemyKind,
     net::{Berth, InputState, Stage, ToCrew, ToHost, pack},
     run::{
         relic::Relic,
@@ -150,7 +150,7 @@ pub fn to_crew() -> Vec<Vec<u8>> {
     seeds.push(battle(World::of(RunMode::Aeternum, 7, &SHIPS), STEPS[2]));
     for kind in EnemyKind::ALL {
         let mut world: World = World::crew(7, &SHIPS, 1);
-        world.queue = vec![kind; 2];
+        world.arrivals.queue = vec![kind; 2];
         seeds.push(battle(world, STEPS[1]));
     }
     seeds

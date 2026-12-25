@@ -4,7 +4,7 @@ use redixel::prelude::Vec2;
 
 use crate::{
     common::{Rgb, Rng, from_angle},
-    foes::enemy::EnemyKind,
+    foes::kind::EnemyKind,
 };
 
 /// The size of each picture, in pixels.

@@ -14,11 +14,12 @@ use crate::{
         WEAPON_PICKUP_INTERVAL, WEAPON_PICKUP_LIFE, WORST_HIT, distance_to_segment, from_angle, squares_overlap,
     },
     foes::{
-        boss::{self, Attack, CLOUD_HIT, CLOUD_LIFE, CLOUD_RADIUS, Cast, Cloud, SHELL_FLIGHT, Shell, ZONE_RADIUS},
-        enemy::{
-            ELITE_SCORE, Enemy, EnemyKind, EnemyStats, Guard, Intent, MAX_EGGS, Mode, SEGMENT_SIZE, WaveEvent,
-            elite_chance, ferocity, plan_wave, toughness,
+        boss::{
+            self, Attack, CLOUD_HIT, CLOUD_LIFE, CLOUD_RADIUS, Cast, Cloud, Fallout, SHELL_FLIGHT, Shell, ZONE_RADIUS,
         },
+        enemy::{ELITE_SCORE, Enemy, Intent, MAX_EGGS, Mode, SEGMENT_SIZE},
+        kind::{EnemyKind, EnemyStats, Guard},
+        wave::{WaveEvent, elite_chance, ferocity, plan_wave, toughness},
     },
     gfx::effects::{Burn, Effects, ParticleProps, Size},
     run::{
@@ -29,11 +30,12 @@ use crate::{
         upgrade::{Loadout, Upgrade},
     },
     ships::{
-        device::{DOME_BEAM, Device, DeviceKind},
+        device::{DOME_BEAM, Device, DeviceKind, Rewind},
+        mirror::Mirror,
         quirk::{Flaw, Quirk},
         rivet::Rivet,
         ship::Ship,
-        tongue::{Lash, Leech},
+        tongue::{Lash, Mouth},
         weapon::{Bullet, WeaponType},
     },
     world::{
@@ -430,21 +432,66 @@ pub enum Cue {
     DebtDue,
 }
 
-/// - `base`: the ship's own weapon.
-/// - `special`, `ammo`: the weapon carried besides it, and what is left in it; `special_drawn` is whether it is the one in hand.
-/// - `quirk`: what is odd about that weapon, if anything.
-/// - `energy`: how much of the ship's ability is left, from 0 to 1, and
-///   `energy_delay` how long until it starts coming back.
-/// - `boosting`: whether the ability is in use, for the ships that hold it.
-/// - `ambush`: how long a phantom hits harder for, having warped.
-/// - `charge`: how charged the shot is, from 0 to 1. Once full it keeps until
-///   fired; `spare_charge` is whether it then keeps once more, and `charge_kept`
-///   how much of it did not come from holding the trigger.
-/// - `charge_rest`: how long until another shot can be charged.
-/// - `charge_spent`: whether holding the trigger is of no more use, the press
-///   having already fired or filled the charge.
+/// The weapons a ship carries: the `base` one, its own, and a `special` one besides it,
+/// if any, with what is odd about that one and how much `ammo` it has left. `drawn` is
+/// whether that one is in hand.
+pub struct Arms {
+    pub base:    WeaponType,
+    pub special: Option<WeaponType>,
+    pub drawn:   bool,
+    pub quirk:   Option<Quirk>,
+    pub ammo:    f32,
+}
+
+/// How much `energy` a ship's ability has left, from 0 to 1, and the `delay` until it
+/// starts coming back; whether the ability is `active`, for the ships that hold it, and
+/// whether its button is `held`.
+pub struct Ability {
+    pub energy: f32,
+    pub delay:  f32,
+    pub active: bool,
+    pub held:   bool,
+}
+
+/// The charged shot of a ship.
+///
+/// - `level`: how charged it is, from 0 to 1. Once full it keeps until fired; `spare` is
+///   whether it then keeps once more, and `kept` how much of it did not come from
+///   holding the trigger.
+/// - `rest`: how long until another shot can be charged.
+/// - `held`: whether the trigger is held.
+/// - `spent`: whether holding the trigger is of no more use, the press having already
+///   fired or filled the charge.
+#[derive(Default)]
+pub struct Charge {
+    pub level: f32,
+    pub spare: bool,
+    pub kept:  f32,
+    pub rest:  f32,
+    pub held:  bool,
+    pub spent: bool,
+}
+
+/// Whether a ship's shield is `up`, to block the next hit, and how long until it is back
+/// otherwise.
+#[derive(Default)]
+pub struct Aegis {
+    pub up:    bool,
+    pub timer: f32,
+}
+
+/// What a phantom is left with for a while after a warp: how long it hits harder for,
+/// how long it can warp again for free, how long kills give it energy back, and where
+/// enemies still take it to be, having warped from there, and for how much longer.
+#[derive(Default)]
+pub struct Warp {
+    pub ambush:  f32,
+    pub echo:    f32,
+    pub harvest: f32,
+    pub unseen:  (Vec2, f32),
+}
+
 /// - `volley`: how many shots were fired so far.
-/// - `aegis`: whether the next hit is blocked.
 /// - `failsafe`: whether the next fatal hit is survived.
 /// - `loadout`: its upgrades, and what it has to spend on more.
 /// - `hurt`: fades from 1 to 0 after it is hit, for the screen to react to.
@@ -453,44 +500,25 @@ pub enum Cue {
 ///   it alone, until the game shakes it.
 /// - `thrust`: the way its pilot is steering, if any, for its engine to show.
 /// - `absent`: its pilot left the run, which goes on without the ship.
-/// - `rush`: how much longer kills keep it faster, and `echo` how much longer it
-///   can warp again for free.
-/// - `mirror`: how much longer a sentinel holds its mirror up, and
-///   `mirror_size` how big it is.
-/// - `leech`: the boss a lamprey is latched onto, if any.
+/// - `rush`: how much longer kills keep it faster.
 /// - `riding`: whether it is on the back of a comet of its own.
 /// - `grudge`: how much stronger what its shield stopped makes its next shockwave,
 ///   from 0 to 1.
-/// - `unseen`: where enemies still take it to be, having warped from there, and for
-///   how much longer.
 /// - `stats`: what it has done so far in the run.
 pub struct Player {
     pub pos:            Vec2,
     pub vel:            Vec2,
     pub health:         f32,
     pub facing:         f32,
-    pub base:           WeaponType,
-    pub special:        Option<WeaponType>,
-    pub special_drawn:  bool,
-    pub quirk:          Option<Quirk>,
-    pub ammo:           f32,
-    pub energy:         f32,
-    pub energy_delay:   f32,
-    pub boosting:       bool,
-    pub ability_held:   bool,
+    pub arms:           Arms,
+    pub ability:        Ability,
     pub invulnerable:   f32,
-    pub ambush:         f32,
-    pub charge:         f32,
-    pub spare_charge:   bool,
-    pub charge_kept:    f32,
-    pub charge_rest:    f32,
-    pub charge_held:    bool,
-    pub charge_spent:   bool,
+    pub warp:           Warp,
+    pub charge:         Charge,
     pub shoot_cooldown: f32,
     pub volley:         u32,
     pub drone_cooldown: f32,
-    pub aegis:          bool,
-    pub aegis_timer:    f32,
+    pub aegis:          Aegis,
     pub failsafe:       bool,
     pub loadout:        Loadout,
     pub hurt:           f32,
@@ -499,21 +527,12 @@ pub struct Player {
     pub thrust:         Vec2,
     pub absent:         bool,
     pub rush:           f32,
-    pub echo:           f32,
-    pub warped:         f32,
     pub hourglass:      bool,
-    pub wounds:         Vec<(f32, f32)>,
-    pub rewind_rest:    f32,
-    pub bite:           f32,
-    pub gorged:         f32,
-    pub maw:            f32,
-    pub gulp:           f32,
-    pub mirror:         f32,
-    pub mirror_size:    f32,
-    pub leech:          Option<Leech>,
+    pub rewind:         Rewind,
+    pub mouth:          Mouth,
+    pub mirror:         Mirror,
     pub riding:         bool,
     pub grudge:         f32,
-    pub unseen:         (Vec2, f32),
     pub deja:           Option<(f32, f32)>,
     pub scorched:       f32,
     pub sight:          f32,
@@ -548,28 +567,26 @@ impl Player {
             vel:            Vec2::ZERO,
             health:         ship.stats().health,
             facing:         0.0,
-            base:           ship.weapon(),
-            special:        None,
-            special_drawn:  false,
-            quirk:          None,
-            ammo:           0.0,
-            energy:         1.0,
-            energy_delay:   0.0,
-            boosting:       false,
-            ability_held:   false,
+            arms:           Arms {
+                base:    ship.weapon(),
+                special: None,
+                drawn:   false,
+                quirk:   None,
+                ammo:    0.0,
+            },
+            ability:        Ability {
+                energy: 1.0,
+                delay:  0.0,
+                active: false,
+                held:   false,
+            },
             invulnerable:   0.0,
-            ambush:         0.0,
-            charge:         0.0,
-            spare_charge:   false,
-            charge_kept:    0.0,
-            charge_rest:    0.0,
-            charge_held:    false,
-            charge_spent:   false,
+            warp:           Warp::default(),
+            charge:         Charge::default(),
             shoot_cooldown: 0.0,
             volley:         0,
             drone_cooldown: 0.0,
-            aegis:          false,
-            aegis_timer:    0.0,
+            aegis:          Aegis::default(),
             failsafe:       true,
             loadout:        Loadout::new(ship),
             hurt:           0.0,
@@ -578,21 +595,12 @@ impl Player {
             thrust:         Vec2::ZERO,
             absent:         false,
             rush:           0.0,
-            echo:           0.0,
-            warped:         0.0,
             hourglass:      true,
-            wounds:         Vec::new(),
-            rewind_rest:    0.0,
-            bite:           0.0,
-            gorged:         0.0,
-            maw:            0.0,
-            gulp:           0.0,
-            mirror:         0.0,
-            mirror_size:    0.0,
-            leech:          None,
+            rewind:         Rewind::default(),
+            mouth:          Mouth::default(),
+            mirror:         Mirror::default(),
             riding:         false,
             grudge:         0.0,
-            unseen:         (Vec2::ZERO, 0.0),
             deja:           None,
             scorched:       0.0,
             sight:          0.0,
@@ -610,19 +618,20 @@ impl Player {
 
     /// Whether the trigger is being held to charge a shot.
     pub fn charging(&self) -> bool {
-        self.charge_held && !self.charge_spent && self.charge_rest <= 0.0
+        self.charge.held && !self.charge.spent && self.charge.rest <= 0.0
     }
 
     /// The weapon in hand.
     pub fn weapon(&self) -> WeaponType {
-        self.special
-            .filter(|_: &WeaponType| self.special_drawn)
-            .unwrap_or(self.base)
+        self.arms
+            .special
+            .filter(|_: &WeaponType| self.arms.drawn)
+            .unwrap_or(self.arms.base)
     }
 
     /// What is odd about the weapon in hand.
     pub fn quirk(&self) -> Option<Quirk> {
-        self.quirk.filter(|_: &Quirk| self.special_drawn)
+        self.arms.quirk.filter(|_: &Quirk| self.arms.drawn)
     }
 
     /// The share of something that is left with the weapon in hand.
@@ -632,32 +641,32 @@ impl Player {
 
     /// Draws a full `weapon`, in place of any other but the ship's own.
     pub fn equip(&mut self, weapon: WeaponType) {
-        self.special_drawn = weapon != self.base;
-        if self.special_drawn {
-            self.special = Some(weapon);
-            self.quirk = None;
-            self.ammo = weapon.stats().ammo;
+        self.arms.drawn = weapon != self.arms.base;
+        if self.arms.drawn {
+            self.arms.special = Some(weapon);
+            self.arms.quirk = None;
+            self.arms.ammo = weapon.stats().ammo;
         }
     }
 
     /// Uses up ammo of the weapon in hand, dropping it once empty.
     pub fn spend_ammo(&mut self, amount: f32) {
-        if self.weapon() == self.base {
+        if self.weapon() == self.arms.base {
             return;
         }
 
-        self.ammo -= amount;
-        if self.ammo <= 0.001 {
-            self.special = None;
-            self.quirk = None;
-            self.special_drawn = false;
+        self.arms.ammo -= amount;
+        if self.arms.ammo <= 0.001 {
+            self.arms.special = None;
+            self.arms.quirk = None;
+            self.arms.drawn = false;
         }
     }
 
     /// Gets ammo back, as long as there is `room` for it.
     pub fn reload(&mut self, amount: f32, room: f32) {
-        if self.special.is_some() {
-            self.ammo = (self.ammo + amount).min(room);
+        if self.arms.special.is_some() {
+            self.arms.ammo = (self.arms.ammo + amount).min(room);
         }
     }
 }
@@ -796,25 +805,67 @@ impl RunMode {
     }
 }
 
+/// What a sector's rules, and now and then a boss, put on the map: the `mines`, how
+/// long until another shows up and until lightning strikes again, and where the
+/// black `hole` is, if there is one.
+#[derive(Default)]
+pub struct Perils {
+    pub mines:       Vec<Vec2>,
+    pub hole:        Option<Vec2>,
+    pub mine_timer:  f32,
+    pub storm_timer: f32,
+}
+
+/// What there is to do in a wave besides fighting, if its event asks for it: the
+/// `beacon` to keep standing, and how long until a bounty gets away.
+#[derive(Default)]
+pub struct Objective {
+    pub beacon:     Option<Beacon>,
+    pub hunt_timer: f32,
+}
+
+/// What is still to come in a wave: the enemies of the `queue`, the next one last,
+/// and how long until that one, another asteroid and another weapon.
+pub struct Arrivals {
+    pub queue:          Vec<EnemyKind>,
+    pub spawn_timer:    f32,
+    pub asteroid_timer: f32,
+    pub weapon_timer:   f32,
+}
+
+/// What is settled between two waves. `crossing` is set once a way on is chosen,
+/// until the next wave: whether it leaves known space. A `risky` way brings a boss
+/// into the next wave, [`World::risk_wave`], which pays a relic, as `relic_due` says
+/// one is. A boss pays one only now and then; `boss_relic` says whether it did, until
+/// the next wave, so that the way on does not offer another at an altar.
+#[derive(Default)]
+pub struct Crossroads {
+    pub crossing:   Option<bool>,
+    pub risky:      bool,
+    pub relic_due:  bool,
+    pub boss_relic: bool,
+}
+
+/// The kills in a row, how long until they no longer count unless there is another,
+/// and the most there were in the run.
+#[derive(Default)]
+pub struct Streak {
+    pub(crate) kills: u32,
+    pub(crate) timer: f32,
+    pub best:         u32,
+}
+
 /// One run: the whole simulation, with no knowledge of windows, input devices
 /// or audio. The game feeds it a [`PlayerInput`] and reads back state and cues.
 ///
-/// `voyage` is set beyond known space, as may be `hole`, where a black hole is, and
-/// `guard`, another boss's way of guarding itself for the boss of the wave.
-/// `crossing` is set once a way on is chosen, until the next wave: whether it
-/// leaves known space. A `risky` way brings a boss into the next wave, the
-/// `risk_wave`, which pays a relic, as `relic_due` says one is. A boss pays one
-/// only now and then; `boss_relic` says whether it did, until the next wave, so
-/// that the way on does not offer another at an altar.
-/// `clouds` and `zones` are what bosses' moves leave around: smog that hurts,
-/// and the safe spots from a cataclysm; `sweeps` are the walls of fire a
-/// cataclysm sends out, where from and how far they reached; `shells` the
-/// canisters of poison bosses lob, each a cloud once it lands. `husks` are bosses dealt their last
-/// blow, blowing up on their way out. `hurled` are the enemies a shield sent flying
-/// into the others: which, for how long yet, and by whose ship. `wings` are the
-/// copies that fly beside a ship for a while and fire along with it, `devices` what
-/// abilities set up, and `echoes` the shots about to fire again, and when. `late` is
-/// what blew up where time runs slow and has yet to open up, and when it will.
+/// `voyage` is set beyond known space, as may be `guard`, another boss's way of
+/// guarding itself for the boss of the wave. `risk_wave` is whether a risky way brought
+/// a boss into it. `husks` are bosses dealt their last blow, blowing up on their way
+/// out. `hurled` are the enemies a shield sent flying into the others: which, for how
+/// long yet, and by whose ship. `wings` are the copies that fly beside a ship for a
+/// while and fire along with it, `devices` what abilities set up, and `echoes` the shots
+/// about to fire again, and when. `late` is what blew up where time runs slow and has
+/// yet to open up, and when it will.
 pub struct World {
     pub arena:               Arena,
     pub players:             Vec<Player>,
@@ -835,26 +886,18 @@ pub struct World {
     pub(crate) wire_clock:   f32,
     pub(crate) mirror_clock: f32,
     pub hazards:             Vec<Hazard>,
-    pub mines:               Vec<Vec2>,
-    pub hole:                Option<Vec2>,
+    pub perils:              Perils,
     pub guard:               Option<Guard>,
     pub voyage:              Option<Voyage>,
     pub husks:               Vec<Enemy>,
-    pub clouds:              Vec<Cloud>,
-    pub zones:               Vec<Vec2>,
-    pub sweeps:              Vec<(Vec2, f32)>,
-    pub shells:              Vec<Shell>,
+    pub fallout:             Fallout,
     pub revivals:            Vec<Revival>,
-    pub beacon:              Option<Beacon>,
+    pub objective:           Objective,
     pub embers:              Vec<(Vec2, f32, usize)>,
     pub hurled:              Vec<(u32, f32, usize)>,
     pub combos:              Vec<crate::ships::combo::Combo>,
-    pub hunt_timer:          f32,
-    pub crossing:            Option<bool>,
-    pub risky:               bool,
+    pub crossroads:          Crossroads,
     pub risk_wave:           bool,
-    pub relic_due:           bool,
-    pub boss_relic:          bool,
     pub fx:                  Effects,
     pub cues:                Vec<Cue>,
     pub rng:                 Rng,
@@ -865,19 +908,12 @@ pub struct World {
     pub wave_time:           f32,
     pub demo:                bool,
     pub(crate) flow:         FlowField,
-    pub queue:               Vec<EnemyKind>,
-    pub(crate) combo:        u32,
-    pub(crate) combo_timer:  f32,
-    pub best_combo:          u32,
+    pub arrivals:            Arrivals,
+    pub streak:              Streak,
     pub(crate) freeze:       f32,
-    pub spawn_timer:         f32,
-    pub asteroid_timer:      f32,
     pub(crate) clear_timer:  f32,
     pub(crate) arena_seed:   u64,
-    pub weapon_timer:        f32,
     pub trail_timer:         f32,
-    pub mine_timer:          f32,
-    pub storm_timer:         f32,
     pub next_id:             u32,
 }
 
@@ -941,23 +977,15 @@ impl World {
             wire_clock: 0.0,
             mirror_clock: 0.0,
             hazards: Vec::new(),
-            mines: Vec::new(),
-            hole: None,
+            perils: Perils::default(),
             guard: None,
             voyage: None,
             husks: Vec::new(),
-            clouds: Vec::new(),
-            zones: Vec::new(),
-            sweeps: Vec::new(),
-            shells: Vec::new(),
+            fallout: Fallout::default(),
             revivals: Vec::new(),
-            beacon: None,
-            hunt_timer: 0.0,
-            crossing: None,
-            risky: false,
+            objective: Objective::default(),
+            crossroads: Crossroads::default(),
             risk_wave: false,
-            relic_due: false,
-            boss_relic: false,
             embers: Vec::new(),
             hurled: Vec::new(),
             combos: Vec::new(),
@@ -971,19 +999,17 @@ impl World {
             wave_time: 0.0,
             demo: false,
             flow,
-            queue: Vec::new(),
-            combo: 0,
-            combo_timer: 0.0,
-            best_combo: 0,
+            arrivals: Arrivals {
+                queue:          Vec::new(),
+                spawn_timer:    0.0,
+                asteroid_timer: 0.0,
+                weapon_timer:   FIRST_WEAPON_PICKUP,
+            },
+            streak: Streak::default(),
             freeze: 0.0,
-            spawn_timer: 0.0,
-            asteroid_timer: 0.0,
             clear_timer: 0.0,
             arena_seed: 0,
-            weapon_timer: FIRST_WEAPON_PICKUP,
             trail_timer: 0.0,
-            mine_timer: 0.0,
-            storm_timer: 0.0,
             next_id: 0,
         }
     }
@@ -1005,7 +1031,7 @@ impl World {
         }));
         world.start_wave(1);
         world.event = WaveEvent::None;
-        world.queue.clear();
+        world.arrivals.queue.clear();
         world.guard = None;
         world
     }
@@ -1057,12 +1083,12 @@ impl World {
 
     /// The score multiplier the current combo has earned.
     pub fn multiplier(&self) -> u32 {
-        (1 + self.combo / COMBO_KILLS_PER_STEP).min(COMBO_MAX)
+        (1 + self.streak.kills / COMBO_KILLS_PER_STEP).min(COMBO_MAX)
     }
 
     /// How much of the time to keep the combo going is left, from 0 to 1.
     pub fn combo_left(&self) -> f32 {
-        (self.combo_timer / COMBO_WINDOW).clamp(0.0, 1.0)
+        (self.streak.timer / COMBO_WINDOW).clamp(0.0, 1.0)
     }
 
     /// Inputs that play the game passably by themselves: circle around, closing
@@ -1102,9 +1128,9 @@ impl World {
             direction: from_angle(self.time * 1.5) + chase * 0.9,
             aim:       target.map(|gap: Vec2| self.players[pilot].pos + gap),
             shoot:     target.is_some(),
-            charge:    (self.time * 0.3).fract() < 0.25 && (self.players[pilot].charge < 1.0 || target.is_some()),
+            charge:    (self.time * 0.3).fract() < 0.25 && (self.players[pilot].charge.level < 1.0 || target.is_some()),
             ability:   (self.time * 0.4).fract() < 0.2,
-            swap:      self.players[pilot].special.is_some() && !self.players[pilot].special_drawn,
+            swap:      self.players[pilot].arms.special.is_some() && !self.players[pilot].arms.drawn,
         }
     }
 
@@ -1145,9 +1171,9 @@ impl World {
         self.time += dt;
         self.wave_time += dt;
         self.trail_timer -= dt;
-        self.combo_timer -= dt;
-        if self.combo_timer <= 0.0 {
-            self.combo = 0;
+        self.streak.timer -= dt;
+        if self.streak.timer <= 0.0 {
+            self.streak.kills = 0;
         }
 
         let trail_due: bool = self.trail_timer <= 0.0;
@@ -1198,7 +1224,7 @@ impl World {
         self.resolve_deaths();
         self.step_husks(dt);
 
-        let done: bool = self.queue.is_empty()
+        let done: bool = self.arrivals.queue.is_empty()
             && self.portals.is_empty()
             && self.enemies.is_empty()
             && self.husks.is_empty()
@@ -1246,9 +1272,9 @@ impl World {
         }
 
         self.players[pilot].invulnerable = HURT_INVULNERABILITY;
-        if self.players[pilot].aegis {
-            self.players[pilot].aegis = false;
-            self.players[pilot].aegis_timer = self.players[pilot].loadout.aegis_time().unwrap_or_default();
+        if self.players[pilot].aegis.up {
+            self.players[pilot].aegis.up = false;
+            self.players[pilot].aegis.timer = self.players[pilot].loadout.aegis_time().unwrap_or_default();
             self.fx
                 .spawn_ring(self.players[pilot].pos, 70.0, self.ship_color(pilot));
             self.burst(self.players[pilot].pos, (255, 255, 255), 20, 240.0, 0.4, 6.0);
@@ -1259,7 +1285,7 @@ impl World {
         let taken: f32 = (damage * ferocity(self.wave)).min(self.players[pilot].loadout.max_health() * WORST_HIT);
         self.players[pilot].health -= taken;
         self.players[pilot].stats.taken += taken;
-        self.players[pilot].wounds.push((taken, WOUND_TIME));
+        self.players[pilot].rewind.wounds.push((taken, WOUND_TIME));
         if self.players[pilot].loadout.holds(Relic::Voltaic) {
             self.zap(pilot);
         }
@@ -1283,7 +1309,7 @@ impl World {
 
         if !self.players[pilot].alive() {
             self.players[pilot].revive = 0.0;
-            self.players[pilot].boosting = false;
+            self.players[pilot].ability.active = false;
             self.jolt(pilot, 25.0);
             self.fx
                 .spawn_ring(self.players[pilot].pos, 220.0, self.ship_color(pilot));

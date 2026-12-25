@@ -11,17 +11,17 @@ impl World {
             .map(|p: &Player| {
                 (
                     p.pos,
-                    p.alive() && p.leech.is_none() && !(p.loadout.ship == Ship::Bulwark && p.boosting),
+                    p.alive() && p.mouth.leech.is_none() && !(p.loadout.ship == Ship::Bulwark && p.ability.active),
                 )
             })
             .collect();
         let flying: Vec<bool> = self.players.iter().map(Player::alive).collect();
-        let unseen: Vec<(Vec2, f32)> = self.players.iter().map(|p: &Player| p.unseen).collect();
+        let unseen: Vec<(Vec2, f32)> = self.players.iter().map(|p: &Player| p.warp.unseen).collect();
         let maws: Vec<(Vec2, f32)> = (0..self.players.len())
-            .filter(|&pilot: &usize| self.players[pilot].maw > 0.0)
+            .filter(|&pilot: &usize| self.players[pilot].mouth.maw > 0.0)
             .map(|pilot: usize| (self.players[pilot].pos, self.maw_reach(pilot)))
             .collect();
-        let beacon: Option<Vec2> = self.beacon.as_ref().map(|b: &Beacon| b.pos);
+        let beacon: Option<Vec2> = self.objective.beacon.as_ref().map(|b: &Beacon| b.pos);
         let mut contact: Vec<(f32, f32)> = vec![(0.0, 1.0); self.players.len()];
         let paces: Paces = self.paces();
         let domes: Vec<(Vec2, f32)> = self.domes();
@@ -102,7 +102,7 @@ impl World {
             if intent.begun.is_some() || intent.struck.is_some() {
                 moves.push((enemy.id, enemy.pos, enemy.mark, intent.begun, intent.struck));
             }
-            self.mines.extend(intent.mines);
+            self.perils.mines.extend(intent.mines);
             pillars.extend(intent.pillars);
             for _ in 0..intent.clones {
                 copies.push((enemy.kind, enemy.pos));
@@ -242,7 +242,7 @@ impl World {
     fn mimic(&mut self, pos: Vec2, aim: Vec2) {
         let angle: f32 = aim.y.atan2(aim.x);
         let target: usize = self.nearest_ship(pos).unwrap_or(0);
-        let (count, spread, size, speed): (i32, f32, f32, f32) = match self.players[target].base {
+        let (count, spread, size, speed): (i32, f32, f32, f32) = match self.players[target].arms.base {
             WeaponType::Hammer => (9, 0.14, 24.0, 430.0),
             WeaponType::Needle => (3, 0.3, 27.0, 620.0),
             _ => (1, 0.0, 45.0, 560.0),
@@ -336,7 +336,7 @@ impl World {
         match attack {
             Attack::Cataclysm => {
                 let ships: Vec<Vec2> = self.ships();
-                self.zones = boss::safe_spots(&ships, lead, &self.arena, &mut self.rng);
+                self.fallout.zones = boss::safe_spots(&ships, lead, &self.arena, &mut self.rng);
                 self.cue(Cue::Warning);
             }
             Attack::Rifts => {
@@ -388,7 +388,7 @@ impl World {
                     marks.push(around + from_angle(self.rng.unit() * TAU) * (CLOUD_RADIUS * 1.6));
                 }
                 for to in marks {
-                    self.shells.push(Shell {
+                    self.fallout.shells.push(Shell {
                         from: pos,
                         to,
                         left: SHELL_FLIGHT,
@@ -399,7 +399,7 @@ impl World {
                 self.cue(Cue::Explosion);
             }
             Attack::Cataclysm => {
-                self.sweeps.push((pos, 0.0));
+                self.fallout.sweeps.push((pos, 0.0));
                 self.fx.spawn_wave(pos, 420.0, 0.6, (255, 90, 60));
                 self.fx.spawn_glare(0.7);
                 self.fx.add_shake(30.0);
@@ -557,14 +557,18 @@ impl World {
             }
         }
 
-        for shell in &mut self.shells {
+        for shell in &mut self.fallout.shells {
             let over: Vec2 = shell.from.lerp(shell.to, shell.progress());
             shell.left -= dt * paces.at(over);
         }
-        let landed: Vec<Shell> = self.shells.extract_if(.., |s: &mut Shell| s.left <= 0.0).collect();
+        let landed: Vec<Shell> = self
+            .fallout
+            .shells
+            .extract_if(.., |s: &mut Shell| s.left <= 0.0)
+            .collect();
         for shell in landed {
             let at: Vec2 = self.burst_on_dome(shell.from, shell.to);
-            self.clouds.push(Cloud {
+            self.fallout.clouds.push(Cloud {
                 pos:    at,
                 radius: CLOUD_RADIUS,
                 life:   CLOUD_LIFE,
@@ -572,17 +576,21 @@ impl World {
             });
             self.blow_up(at, Size::Medium, Burn::Goo, SMOG_COLOR);
         }
-        for cloud in &mut self.clouds {
+        for cloud in &mut self.fallout.clouds {
             cloud.life -= dt;
             let anchor: Option<&Enemy> = self.enemies.iter().find(|e: &&Enemy| e.id == cloud.anchor);
             if let Some(anchor) = anchor {
                 cloud.pos = anchor.pos;
             }
         }
-        self.clouds.retain(|c: &Cloud| c.life > 0.0);
+        self.fallout.clouds.retain(|c: &Cloud| c.life > 0.0);
         for pilot in 0..self.players.len() {
             let ship: Vec2 = self.players[pilot].pos;
-            let gassed: bool = self.clouds.iter().any(|c: &Cloud| (c.pos - ship).length() < c.radius);
+            let gassed: bool = self
+                .fallout
+                .clouds
+                .iter()
+                .any(|c: &Cloud| (c.pos - ship).length() < c.radius);
             if gassed && self.dome_over(ship).is_none() {
                 self.scorch(pilot, CLOUD_HIT, paces.at_big(ship));
             }
@@ -618,8 +626,8 @@ impl World {
             .enemies
             .iter()
             .any(|e: &Enemy| e.cast.is_some_and(|c: Cast| c.attack == Attack::Cataclysm));
-        if !charging && self.sweeps.is_empty() {
-            self.zones.clear();
+        if !charging && self.fallout.sweeps.is_empty() {
+            self.fallout.zones.clear();
         }
         self.step_revivals(dt);
     }
@@ -628,19 +636,23 @@ impl World {
     /// ship they pass over but for those in a safe spot.
     fn step_sweeps(&mut self, dt: f32) {
         let paces: Paces = self.paces();
-        let mut sweeps: Vec<(Vec2, f32)> = std::mem::take(&mut self.sweeps);
+        let mut sweeps: Vec<(Vec2, f32)> = std::mem::take(&mut self.fallout.sweeps);
         for (from, reach) in &mut sweeps {
             let next: f32 = *reach + SWEEP_SPEED * dt * paces.ring(*from, *reach);
             for pilot in 0..self.players.len() {
                 let ship: Vec2 = self.players[pilot].pos;
                 let passing: bool = (*reach..next).contains(&(ship - *from).length());
-                let safe: bool = self.zones.iter().any(|z: &Vec2| (*z - ship).length() < ZONE_RADIUS);
+                let safe: bool = self
+                    .fallout
+                    .zones
+                    .iter()
+                    .any(|z: &Vec2| (*z - ship).length() < ZONE_RADIUS);
                 if passing && !safe && !self.shelter_from_fire(ship, *from) {
                     self.hurt_player(pilot, CATACLYSM_DAMAGE);
                     self.blow_up(ship, Size::Medium, Burn::Fire, (255, 120, 40));
                 }
             }
-            for zone in self.zones.clone() {
+            for zone in self.fallout.zones.clone() {
                 let edge: f32 = (zone - *from).length() - ZONE_RADIUS;
                 if (*reach..next).contains(&edge) {
                     self.fx_shield(zone, *from);
@@ -649,7 +661,7 @@ impl World {
             *reach = next;
         }
         sweeps.retain(|&(_, reach): &(Vec2, f32)| reach < crate::common::ARENA_SIZE.length());
-        self.sweeps = sweeps;
+        self.fallout.sweeps = sweeps;
     }
 
     /// Has the shield over a safe spot at `zone` throw off a wall of fire coming
@@ -776,7 +788,7 @@ impl World {
         }
 
         let caught = |mine: &mut Vec2| -> bool { (*mine - blast.pos).length() < blast.radius + MINE_SIZE / 2.0 };
-        let caught: Vec<Vec2> = self.mines.extract_if(.., caught).collect();
+        let caught: Vec<Vec2> = self.perils.mines.extract_if(.., caught).collect();
         for mine in caught {
             self.set_off(mine);
         }
@@ -817,10 +829,10 @@ impl World {
             }
         }
         let killer: &mut Player = &mut self.players[slayer];
-        let refuels: bool = killer.boosting && killer.loadout.has(Upgrade::Refuel);
-        let harvests: bool = killer.warped > 0.0 && killer.loadout.has(Upgrade::Harvest);
+        let refuels: bool = killer.ability.active && killer.loadout.has(Upgrade::Refuel);
+        let harvests: bool = killer.warp.harvest > 0.0 && killer.loadout.has(Upgrade::Harvest);
         if refuels || harvests {
-            killer.energy = (killer.energy + ENERGY_PER_KILL).min(1.0);
+            killer.ability.energy = (killer.ability.energy + ENERGY_PER_KILL).min(1.0);
             let (to, color): (Vec2, Rgb) = (killer.pos, self.ship_color(slayer));
             self.fx.spawn_wisp(enemy.pos, to, color);
         }
@@ -938,9 +950,9 @@ impl World {
             return;
         }
 
-        self.combo += 1;
-        self.best_combo = self.best_combo.max(self.combo);
-        self.combo_timer = COMBO_WINDOW;
+        self.streak.kills += 1;
+        self.streak.best = self.streak.best.max(self.streak.kills);
+        self.streak.timer = COMBO_WINDOW;
         let worth: u32 = stats.score * if enemy.elite { ELITE_SCORE } else { 1 } * self.multiplier();
         self.score += worth;
         self.fx
@@ -971,7 +983,7 @@ impl World {
     /// Pays out the bounty of a hunt where it was caught: score, a weapon and
     /// repairs.
     fn pay_bounty(&mut self, pos: Vec2) {
-        self.hunt_timer = 0.0;
+        self.objective.hunt_timer = 0.0;
         let bonus: u32 = BOUNTY * self.multiplier();
         self.score += bonus;
         self.fx
@@ -1001,14 +1013,14 @@ impl World {
     /// Charges the player's shot a little, for a kill.
     fn siphon(&mut self, pilot: usize) {
         let gain: f32 = self.players[pilot].loadout.charge_per_kill();
-        if gain <= 0.0 || self.players[pilot].charge >= 1.0 {
+        if gain <= 0.0 || self.players[pilot].charge.level >= 1.0 {
             return;
         }
 
-        self.players[pilot].charge += gain;
-        self.players[pilot].charge_kept += gain;
-        if self.players[pilot].charge >= 1.0 {
-            self.players[pilot].charge_spent = true;
+        self.players[pilot].charge.level += gain;
+        self.players[pilot].charge.kept += gain;
+        if self.players[pilot].charge.level >= 1.0 {
+            self.players[pilot].charge.spent = true;
             self.fill_charge(pilot);
         }
     }

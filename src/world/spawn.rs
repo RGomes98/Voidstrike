@@ -49,12 +49,12 @@ impl World {
     }
 
     pub(super) fn step_spawns(&mut self, dt: f32, trail_due: bool) {
-        self.spawn_timer -= dt;
-        if self.spawn_timer <= 0.0
+        self.arrivals.spawn_timer -= dt;
+        if self.arrivals.spawn_timer <= 0.0
             && self.enemies.len() + self.portals.len() < self.max_alive()
-            && let Some(kind) = self.queue.pop()
+            && let Some(kind) = self.arrivals.queue.pop()
         {
-            self.spawn_timer = if self.event == WaveEvent::Swarm {
+            self.arrivals.spawn_timer = if self.event == WaveEvent::Swarm {
                 SPAWN_INTERVAL / 2.0
             } else {
                 SPAWN_INTERVAL
@@ -178,10 +178,10 @@ impl World {
     }
 
     pub(super) fn step_asteroids(&mut self, dt: f32, trail_due: bool) {
-        self.asteroid_timer -= dt;
+        self.arrivals.asteroid_timer -= dt;
         let fighting: bool = !self.wave_clearing();
-        if self.event == WaveEvent::Asteroids && fighting && self.asteroid_timer <= 0.0 {
-            self.asteroid_timer = ASTEROID_INTERVAL;
+        if self.event == WaveEvent::Asteroids && fighting && self.arrivals.asteroid_timer <= 0.0 {
+            self.arrivals.asteroid_timer = ASTEROID_INTERVAL;
             let away: Vec2 = Vec2::new(self.rng.signed(), self.rng.signed()) * 380.0;
             let ship: Vec2 = self.random_ship().map_or_else(center, |i: usize| self.players[i].pos);
             self.asteroids.push(Asteroid {

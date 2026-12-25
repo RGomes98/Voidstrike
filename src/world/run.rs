@@ -64,7 +64,7 @@ impl World {
         self.enemies.clear();
         self.husks.clear();
         self.portals.clear();
-        self.queue.clear();
+        self.arrivals.queue.clear();
         self.hazards.clear();
         self.asteroids.clear();
         self.blasts.clear();
@@ -87,13 +87,13 @@ impl World {
 
     /// Whether there is a way to choose, now that the boss of a sector is down.
     pub fn at_crossroads(&self) -> bool {
-        self.event == WaveEvent::Boss && self.crossing.is_none()
+        self.event == WaveEvent::Boss && self.crossroads.crossing.is_none()
     }
 
     /// The ways on from there.
     pub fn routes(&mut self) -> [Sector; 2] {
         let number: u32 = Sector::number_of(self.wave + 1);
-        let without: Option<Stop> = self.boss_relic.then_some(Stop::Altar);
+        let without: Option<Stop> = self.crossroads.boss_relic.then_some(Stop::Altar);
         if self.voyage.is_none() && self.wave < FINAL_WAVE {
             return Sector::stopovers(number, without, &mut self.rng);
         }
@@ -103,12 +103,12 @@ impl World {
     /// Remakes the flaw of every weapon carried, at a workshop.
     pub fn rework(&mut self) {
         for pilot in 0..self.players.len() {
-            let Some(quirk) = self.players[pilot].quirk else {
+            let Some(quirk) = self.players[pilot].arms.quirk else {
                 continue;
             };
             let others: Vec<Flaw> = Flaw::ALL.into_iter().filter(|f: &Flaw| *f != quirk.flaw).collect();
             let flaw: Flaw = others[self.rng.index(others.len())];
-            self.players[pilot].quirk = Some(Quirk { flaw, ..quirk });
+            self.players[pilot].arms.quirk = Some(Quirk { flaw, ..quirk });
             let pos: Vec2 = self.players[pilot].pos;
             self.fx.spawn_popup(
                 pos - Vec2::Y * 40.0,
@@ -174,12 +174,12 @@ impl World {
     /// around comes along: health as if collected, and weapons to the ship's side.
     /// Whether the boss just beaten pays a relic, as it does about half the time.
     pub fn roll_boss_relic(&mut self) -> bool {
-        self.boss_relic = self.rng.unit() < BOSS_RELIC;
-        self.boss_relic
+        self.crossroads.boss_relic = self.rng.unit() < BOSS_RELIC;
+        self.crossroads.boss_relic
     }
 
     pub fn start_wave(&mut self, wave: u32) {
-        self.boss_relic = false;
+        self.crossroads.boss_relic = false;
         let heals: usize = self
             .pickups
             .iter()
@@ -192,8 +192,8 @@ impl World {
         self.wave = wave;
         self.wave_time = 0.0;
         self.clear_timer = 0.0;
-        self.spawn_timer = SPAWN_INTERVAL * 2.0;
-        self.asteroid_timer = ASTEROID_INTERVAL * 3.0;
+        self.arrivals.spawn_timer = SPAWN_INTERVAL * 2.0;
+        self.arrivals.asteroid_timer = ASTEROID_INTERVAL * 3.0;
         self.bullets.clear();
         self.asteroids.clear();
         self.decoys.clear();
@@ -204,14 +204,14 @@ impl World {
         self.blasts.clear();
         self.hazards.clear();
         self.husks.clear();
-        self.clouds.clear();
+        self.fallout.clouds.clear();
         self.lashes.clear();
         self.rivets.clear();
-        self.zones.clear();
+        self.fallout.zones.clear();
         self.revivals.clear();
         self.embers.clear();
         self.hurled.clear();
-        self.mines.clear();
+        self.perils.mines.clear();
 
         let wild: bool = self.wild();
         let (event, mut roster): (WaveEvent, Vec<EnemyKind>) = plan_wave(wave, wild, &mut self.rng);
@@ -228,14 +228,14 @@ impl World {
         for _ in 0..if common.is_empty() { 0 } else { extra } {
             roster.push(common[self.rng.index(common.len())]);
         }
-        self.risk_wave = std::mem::take(&mut self.risky);
+        self.risk_wave = std::mem::take(&mut self.crossroads.risky);
         if self.risk_wave {
             roster.push(EnemyKind::campaign_boss(&mut self.rng));
         }
         roster.reverse();
         self.event = event;
-        self.queue = roster;
-        self.crossing = None;
+        self.arrivals.queue = roster;
+        self.crossroads.crossing = None;
 
         self.arena_seed = self.rng.state();
         self.arena = Self::lay_arena(self.voyage.as_ref(), &mut self.rng);
@@ -258,7 +258,7 @@ impl World {
         }
 
         self.pickups.clear();
-        self.weapon_timer = FIRST_WEAPON_PICKUP;
+        self.arrivals.weapon_timer = FIRST_WEAPON_PICKUP;
         self.lay_rules();
         self.lay_event();
     }
@@ -266,8 +266,8 @@ impl World {
     /// Sets up what the wave's event needs: the bounty of a hunt, or the beacon of
     /// an escort.
     pub(super) fn lay_event(&mut self) {
-        self.beacon = None;
-        self.hunt_timer = 0.0;
+        self.objective.beacon = None;
+        self.objective.hunt_timer = 0.0;
         match self.event {
             WaveEvent::Hunt => {
                 let pos: Vec2 = self.free_spot();
@@ -278,7 +278,7 @@ impl World {
                         quarry.promote();
                     }
                 }
-                self.hunt_timer = HUNT_TIME;
+                self.objective.hunt_timer = HUNT_TIME;
             }
             WaveEvent::Escort => {
                 let near: Vec2 = center() - Vec2::Y * (2.0 * CELL);
@@ -288,7 +288,7 @@ impl World {
                     near
                 };
                 let max: f32 = BEACON_HEALTH.0 + BEACON_HEALTH.1 * self.wave as f32;
-                self.beacon = Some(Beacon { pos, health: max, max });
+                self.objective.beacon = Some(Beacon { pos, health: max, max });
             }
             _ => {}
         }
@@ -297,9 +297,9 @@ impl World {
     /// Runs what the wave's event keeps doing: a bounty getting away, and enemies
     /// wearing a beacon down.
     pub(super) fn step_event(&mut self, dt: f32) {
-        if self.hunt_timer > 0.0 {
-            self.hunt_timer -= dt;
-            if self.hunt_timer <= 0.0
+        if self.objective.hunt_timer > 0.0 {
+            self.objective.hunt_timer -= dt;
+            if self.objective.hunt_timer <= 0.0
                 && let Some(index) = self.enemies.iter().position(|e: &Enemy| e.quarry)
             {
                 let quarry: Enemy = self.enemies.swap_remove(index);
@@ -309,7 +309,9 @@ impl World {
             }
         }
 
-        let Some(beacon) = &mut self.beacon else { return };
+        let Some(beacon) = &mut self.objective.beacon else {
+            return;
+        };
         for enemy in self.enemies.iter() {
             let stats: EnemyStats = enemy.kind.stats();
             if squares_overlap(enemy.pos, stats.size, beacon.pos, BEACON_SIZE) {
@@ -318,7 +320,7 @@ impl World {
         }
         if beacon.health <= 0.0 {
             let pos: Vec2 = beacon.pos;
-            self.beacon = None;
+            self.objective.beacon = None;
             self.blow_up(pos, Size::Huge, Burn::Fire, (120, 200, 255));
             self.fx
                 .spawn_popup(pos - Vec2::Y * 60.0, "BEACON LOST".into(), (255, 90, 80));
@@ -329,7 +331,7 @@ impl World {
 
     /// Hurts the beacon of an escort by `damage`, if there is one at `pos`.
     pub(crate) fn hit_beacon(&mut self, pos: Vec2, size: f32, damage: f32) -> bool {
-        match &mut self.beacon {
+        match &mut self.objective.beacon {
             Some(beacon) if squares_overlap(pos, size, beacon.pos, BEACON_SIZE) => {
                 beacon.health -= damage;
                 true
@@ -340,7 +342,9 @@ impl World {
 
     /// Rewards a beacon kept standing through the wave.
     pub(super) fn reward_escort(&mut self) {
-        let Some(beacon) = self.beacon.take() else { return };
+        let Some(beacon) = self.objective.beacon.take() else {
+            return;
+        };
         let bonus: u32 = BEACON_BONUS * self.multiplier();
         self.score += bonus;
         self.fx
@@ -376,9 +380,9 @@ impl World {
 
     /// Puts whatever the sector is known for on the map.
     fn lay_rules(&mut self) {
-        self.mine_timer = MINE_INTERVAL;
-        self.storm_timer = STORM_INTERVAL * 3.0;
-        self.hole = None;
+        self.perils.mine_timer = MINE_INTERVAL;
+        self.perils.storm_timer = STORM_INTERVAL * 3.0;
+        self.perils.hole = None;
         if self.ruled_by(Rule::BlackHole) {
             let roomy = |cell: &Vec2| -> bool { !self.arena.blocked(*cell, 3.0 * CELL) };
             let spots: Vec<Vec2> = self
@@ -388,7 +392,7 @@ impl World {
                 .filter(roomy)
                 .collect();
             if !spots.is_empty() {
-                self.hole = Some(spots[self.rng.index(spots.len())]);
+                self.perils.hole = Some(spots[self.rng.index(spots.len())]);
             }
         }
         if self.ruled_by(Rule::Mines) {
@@ -441,8 +445,14 @@ impl World {
             _ => None,
         };
         let player: &mut Player = &mut self.players[pilot];
-        let hand: Vec<Card> =
-            deck::deal(&player.loadout, player.special, prize, &player.passed.0, ascends, &mut self.rng);
+        let hand: Vec<Card> = deck::deal(
+            &player.loadout,
+            player.arms.special,
+            prize,
+            &player.passed.0,
+            ascends,
+            &mut self.rng,
+        );
         player.passed.0 = hand.clone();
         hand
     }
