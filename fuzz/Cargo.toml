@@ -14,8 +14,8 @@ libfuzzer-sys = "0.4"
 voidstrike = { path = ".." }
 
 # The engine, at the tag the game is on
-redixel = { git = "https://github.com/Redixel-Team/Redixel", tag = "v0.7.0" }
-redixel-core = { git = "https://github.com/Redixel-Team/Redixel", tag = "v0.7.0" }
+redixel = { git = "https://github.com/Redixel-Team/Redixel", tag = "v0.8.0" }
+redixel-core = { git = "https://github.com/Redixel-Team/Redixel", tag = "v0.8.0" }
 
 [[bin]]
 name = "to_host"

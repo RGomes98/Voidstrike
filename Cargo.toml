@@ -35,7 +35,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 # Engine
-redixel = { git = "https://github.com/Redixel-Team/Redixel", tag = "v0.7.0", features = ["audio", "net"] }
+redixel = { git = "https://github.com/Redixel-Team/Redixel", tag = "v0.8.0", features = ["audio", "net"] }
 
 # External crates
 log = "0.4"
