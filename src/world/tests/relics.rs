@@ -54,18 +54,18 @@ fn a_phantom_s_relics_tear_through_and_warp_again_for_free() {
 
     let mut world: World = holding(Ship::Phantom, Relic::Echo);
     world.step(DT, &boosting(Vec2::X));
-    let spent: f32 = world.players[0].energy;
+    let spent: f32 = world.players[0].ability.energy;
     let start: Vec2 = world.players[0].pos;
     world.step(DT, &PlayerInput::default());
     world.step(DT, &boosting(Vec2::Y));
     assert!(world.players[0].pos != start);
-    assert!(world.players[0].energy >= spent);
+    assert!(world.players[0].ability.energy >= spent);
 }
 
 #[test]
 fn relics_for_any_ship_do_what_they_say() {
     let mut world: World = holding(Ship::Vanguard, Relic::Graviton);
-    world.players[0].charge = 1.0;
+    world.players[0].charge.level = 1.0;
     let start: Vec2 = world.players[0].pos;
     world.release_charge(0);
     let mixed: Rgb = (255 / 2 + 235 / 2, 255 / 2 + 110 / 2, 120 / 2 + 255 / 2);
@@ -89,7 +89,7 @@ fn relics_for_any_ship_do_what_they_say() {
         quirk: None,
     };
     world.collect(0, &pickup);
-    assert!(world.players[0].aegis);
+    assert!(world.players[0].aegis.up);
 
     let mut world: World = holding(Ship::Vanguard, Relic::Bloodlust);
     let spot: Vec2 = world.players[0].pos + Vec2::X * 500.0;
@@ -139,7 +139,7 @@ fn shots_bend_away_from_a_lodestone_and_into_a_lightning_rod() {
         let mut world: World = relic.map_or_else(|| world_with(ship), |r: Relic| holding(ship, r));
         world.demo = true;
         let pos: Vec2 = world.players[0].pos;
-        world.players[0].boosting = true;
+        world.players[0].ability.active = true;
         world
             .bullets
             .push(Bullet::hostile(pos + Vec2::new(300.0, aside), -Vec2::X * 300.0, 10.0));
@@ -162,7 +162,7 @@ fn shots_bend_away_from_a_lodestone_and_into_a_lightning_rod() {
 #[test]
 fn a_hair_trigger_fires_what_is_picked_up_for_nothing() {
     let mut world: World = holding(Ship::Vanguard, Relic::HairTrigger);
-    world.players[0].charge = 0.4;
+    world.players[0].charge.level = 0.4;
     let pickup = |kind: PickupKind| -> Pickup {
         Pickup {
             pos: center(),
@@ -175,8 +175,8 @@ fn a_hair_trigger_fires_what_is_picked_up_for_nothing() {
     assert!(world.bullets.is_empty());
     world.collect(0, &pickup(PickupKind::Weapon(WeaponType::Railgun)));
     assert!(world.bullets.iter().any(|b: &Bullet| b.charged));
-    assert_eq!(world.players[0].charge, 0.4);
-    assert_eq!(world.players[0].ammo, world.room(0));
+    assert_eq!(world.players[0].charge.level, 0.4);
+    assert_eq!(world.players[0].arms.ammo, world.room(0));
     assert_eq!(world.players[0].weapon(), WeaponType::Railgun);
 }
 

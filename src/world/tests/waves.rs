@@ -39,7 +39,7 @@ fn a_long_run_in_every_ship_stays_sane_and_always_progresses() {
             assert_sane(&world);
             assert!(world.wave_time < 360.0, "{ship:?} stuck on wave {}", world.wave);
 
-            if world.players[0].special.is_none() {
+            if world.players[0].arms.special.is_none() {
                 armed += 1;
                 world.players[0].equip(WeaponType::PICKUPS[armed % WeaponType::PICKUPS.len()]);
             }

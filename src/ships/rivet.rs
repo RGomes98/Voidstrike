@@ -235,7 +235,7 @@ mod tests {
         let mut world: World = empty_world();
         world.enemies.clear();
         world.players[0].loadout.ship = crate::ships::ship::Ship::Engineer;
-        world.players[0].base = WeaponType::Rivet;
+        world.players[0].arms.base = WeaponType::Rivet;
         for fusion in fusions {
             world.players[0].loadout.grant(*fusion);
         }

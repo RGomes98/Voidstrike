@@ -368,7 +368,7 @@ pub(crate) mod tests {
         };
         let still = |world: &mut World| {
             let player: &mut Player = &mut world.players[0];
-            (player.pos, player.energy) = (center(), 1.0);
+            (player.pos, player.ability.energy) = (center(), 1.0);
             player.health = player.loadout.max_health();
             world.enemies[0].pos = center() + Vec2::new(-1200.0, -650.0);
         };

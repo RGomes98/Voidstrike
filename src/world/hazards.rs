@@ -213,9 +213,11 @@ impl World {
     /// How many shots the weapon carried besides the ship's own holds.
     pub fn room(&self, pilot: usize) -> f32 {
         let left: f32 = self.players[pilot]
+            .arms
             .quirk
             .map_or(1.0, |quirk: Quirk| quirk.share(Flaw::Ammo));
         self.players[pilot]
+            .arms
             .special
             .map_or(0.0, |weapon: WeaponType| self.players[pilot].loadout.ammo(weapon) * left)
     }
@@ -285,8 +287,8 @@ impl World {
             }
             PickupKind::Weapon(weapon) => {
                 self.players[pilot].equip(weapon);
-                self.players[pilot].quirk = pickup.quirk;
-                self.players[pilot].ammo = self.room(pilot);
+                self.players[pilot].arms.quirk = pickup.quirk;
+                self.players[pilot].arms.ammo = self.room(pilot);
                 self.players[pilot].shoot_cooldown = 0.0;
                 let name: String = match pickup.quirk {
                     Some(quirk) => format!("{} {}", quirk.perk.name(), weapon.name()),
@@ -300,7 +302,7 @@ impl World {
         self.burst(pickup.pos, color, 30, 350.0, 0.6, 8.0);
         self.fx.spawn_ring(pickup.pos, 60.0, color);
         if self.players[pilot].loadout.holds(Relic::ScrapShield) {
-            self.players[pilot].aegis = true;
+            self.players[pilot].aegis.up = true;
         }
         if matches!(pickup.kind, PickupKind::Weapon(_)) && self.players[pilot].loadout.holds(Relic::HairTrigger) {
             self.fire_at_once(pilot, 1.0);

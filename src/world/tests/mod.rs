@@ -66,7 +66,7 @@ fn assert_sane(world: &World) {
         player.pos
     );
     assert!(player.health <= world.players[0].loadout.max_health());
-    assert!((0.0..=1.0).contains(&player.energy) && (0.0..=1.0).contains(&player.charge));
+    assert!((0.0..=1.0).contains(&player.ability.energy) && (0.0..=1.0).contains(&player.charge.level));
     assert!(world.bullets.len() < 2000);
 
     for enemy in &world.enemies {
@@ -107,7 +107,7 @@ fn holding(ship: Ship, relic: Relic) -> World {
     let mut world: World = World::sandbox(6, ship);
     world.arena = Arena::open();
     world.players[0].pos = center();
-    world.players[0].energy = 1.0;
+    world.players[0].ability.energy = 1.0;
     assert!(world.take_relic(0, relic));
     world
 }

@@ -103,13 +103,13 @@ impl World {
         if desperate && self.players[pilot].loadout.has(Upgrade::Meltdown) {
             factor += 0.6;
         }
-        if self.players[pilot].charge >= 1.0 && self.players[pilot].loadout.has(Upgrade::Overdrive) {
+        if self.players[pilot].charge.level >= 1.0 && self.players[pilot].loadout.has(Upgrade::Overdrive) {
             factor += 0.4;
         }
-        if self.players[pilot].ambush > 0.0 {
+        if self.players[pilot].warp.ambush > 0.0 {
             factor += self.players[pilot].loadout.ambush_bonus();
         }
-        if self.players[pilot].gorged > 0.0 {
+        if self.players[pilot].mouth.gorged > 0.0 {
             factor += 0.25;
         }
         factor * self.might(pilot)

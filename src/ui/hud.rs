@@ -216,11 +216,11 @@ fn draw_status(canvas: &mut Canvas, art: &Art, world: &World, pos: Vec2, me: usi
         draw_gauge(canvas, corner, BLOCK, share, lit);
     }
 
-    let ready: bool = player.charge >= 1.0 && (world.time * 5.0).fract() < 0.5;
+    let ready: bool = player.charge.level >= 1.0 && (world.time * 5.0).fract() < 0.5;
     let charge: Color = if ready { Color::WHITE } else { opaque(GOLD) };
     for (x, upgrade, fraction, color) in [
-        (left, Upgrade::FuelCell, player.energy, ship_color),
-        (left + 76.5, Upgrade::Capacitor, player.charge, charge),
+        (left, Upgrade::FuelCell, player.ability.energy, ship_color),
+        (left + 76.5, Upgrade::Capacitor, player.charge.level, charge),
     ] {
         canvas.icon(art.icon(upgrade), Vec2::new(x + 7.5, pos.y + 57.0), 0.5, color);
         draw_gauge(canvas, Vec2::new(x + 19.5, pos.y + 54.0), Vec2::new(54.0, 6.0), fraction, color);
@@ -234,7 +234,7 @@ fn draw_weapons(canvas: &mut Canvas, art: &Art, world: &World, pos: Vec2, keys: 
     let color: Color = opaque(held.color());
     let left: f32 = pos.x + READOUT.0;
 
-    let spare: Option<WeaponType> = [Some(player.base), player.special]
+    let spare: Option<WeaponType> = [Some(player.arms.base), player.arms.special]
         .into_iter()
         .flatten()
         .find(|weapon: &WeaponType| *weapon != held);
@@ -242,8 +242,8 @@ fn draw_weapons(canvas: &mut Canvas, art: &Art, world: &World, pos: Vec2, keys: 
 
     canvas.icon(art.weapon(held), pos + Vec2::new(37.5, 39.0), 1.0, Color::WHITE);
     canvas.text(held.name(), Vec2::new(left, top), Style::Fine, color);
-    let ammo: f32 = if player.special == Some(held) {
-        player.ammo / world.room(me)
+    let ammo: f32 = if player.arms.special == Some(held) {
+        player.arms.ammo / world.room(me)
     } else {
         1.0
     };

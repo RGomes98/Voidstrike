@@ -34,8 +34,8 @@ fn a_pickup_goes_to_whoever_touches_it() {
         life:  5.0,
     });
     idle_crew(&mut world, 1);
-    assert_eq!(world.players[1].special, Some(WeaponType::Ion));
-    assert_eq!(world.players[0].special, None);
+    assert_eq!(world.players[1].arms.special, Some(WeaponType::Ion));
+    assert_eq!(world.players[0].arms.special, None);
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn a_warp_leaves_its_trail_for_the_crew_to_see() {
     let mut world: World = World::crew(1, &[Ship::Phantom, Ship::Vanguard], 1);
     world.arena = Arena::open();
     world.fx.record();
-    world.players[0].energy = 1.0;
+    world.players[0].ability.energy = 1.0;
     world.warp(0, Vec2::X);
     let warped: bool = world
         .fx

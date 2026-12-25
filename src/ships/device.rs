@@ -98,6 +98,14 @@ impl Device {
     }
 }
 
+/// The hull a chrono can still take back: what each hit just cost it and for how much
+/// longer it can, and how long until it can do so again.
+#[derive(Default)]
+pub struct Rewind {
+    pub wounds: Vec<(f32, f32)>,
+    pub rest:   f32,
+}
+
 /// How much of the energy bar each of the newer abilities takes.
 const DOME_COST: f32 = 0.6;
 const TURRET_COST: f32 = 0.65;
@@ -205,11 +213,11 @@ impl World {
             Ship::Vanguard | Ship::Bulwark | Ship::Phantom | Ship::Chrono | Ship::Lamprey => return,
         };
         let player: &mut Player = &mut self.players[pilot];
-        if player.energy < cost {
+        if player.ability.energy < cost {
             return;
         }
-        player.energy -= cost;
-        player.energy_delay = BOOST_DELAY;
+        player.ability.energy -= cost;
+        player.ability.delay = BOOST_DELAY;
 
         match ship {
             Ship::Engineer => self.set_up(pilot, DeviceKind::Turret, (TURRET_REACH, TURRET_TIME)),
@@ -225,7 +233,7 @@ impl World {
         if let Some(field) = self.devices.last_mut() {
             field.stops = stops;
         }
-        if rewinds && self.players[pilot].rewind_rest <= 0.0 {
+        if rewinds && self.players[pilot].rewind.rest <= 0.0 {
             self.rewind(pilot);
         }
     }
@@ -234,11 +242,11 @@ impl World {
     /// has to wait to do so again.
     fn rewind(&mut self, pilot: usize) {
         let player: &mut Player = &mut self.players[pilot];
-        let lost: f32 = player.wounds.drain(..).map(|wound: (f32, f32)| wound.0).sum();
+        let lost: f32 = player.rewind.wounds.drain(..).map(|wound: (f32, f32)| wound.0).sum();
         if lost <= 0.0 {
             return;
         }
-        player.rewind_rest = REWIND_REST;
+        player.rewind.rest = REWIND_REST;
         let above: Vec2 = player.pos - Vec2::Y * 40.0;
         self.heal(pilot, lost);
         let color: Rgb = self.ship_color(pilot);
@@ -293,12 +301,12 @@ impl World {
     /// Adds to the charge of a ship's shot, filling it if that is enough.
     pub(crate) fn top_up(&mut self, pilot: usize, amount: f32) {
         let player: &mut Player = &mut self.players[pilot];
-        if player.charge >= 1.0 || amount <= 0.0 {
+        if player.charge.level >= 1.0 || amount <= 0.0 {
             return;
         }
-        player.charge += amount;
-        player.charge_kept = player.charge;
-        if player.charge >= 1.0 {
+        player.charge.level += amount;
+        player.charge.kept = player.charge.level;
+        if player.charge.level >= 1.0 {
             self.fill_charge(pilot);
         }
     }
@@ -323,9 +331,9 @@ impl World {
         let player: &Player = &self.players[pilot];
         let (parts, hours): (bool, bool) =
             (player.loadout.holds(Relic::SpareParts), player.loadout.holds(Relic::HourHand));
-        if hours && player.boosting {
+        if hours && player.ability.active {
             let player: &mut Player = &mut self.players[pilot];
-            player.energy = (player.energy + HOUR_SPARED).min(1.0);
+            player.ability.energy = (player.ability.energy + HOUR_SPARED).min(1.0);
         }
         let own = |d: &&mut Device| -> bool { d.owner == pilot && d.kind == DeviceKind::Turret };
         for turret in self.devices.iter_mut().filter(own).filter(|_: &&mut Device| parts) {
@@ -660,13 +668,13 @@ impl World {
     /// Has a field go with its ship until that lets go of it.
     fn step_field(&mut self, field: &mut Device, dt: f32) {
         let owner: &Player = &self.players[field.owner];
-        if !owner.alive() || !owner.boosting {
+        if !owner.alive() || !owner.ability.active {
             field.timer = 0.0;
             return;
         }
         field.pos = owner.pos;
         field.held += dt;
-        field.timer = (owner.energy * field.life).max(dt);
+        field.timer = (owner.ability.energy * field.life).max(dt);
     }
 
     /// What share of the harm done in them the debts of the ship `pilot` do again.
@@ -800,7 +808,7 @@ impl World {
         }
         let owner: &Player = &self.players[pilot];
         if device.kind == DeviceKind::Field && owner.loadout.has(Upgrade::Stopwatch) && owner.alive() {
-            self.players[pilot].charge_rest = 0.0;
+            self.players[pilot].charge.rest = 0.0;
             self.top_up(pilot, 0.5 * ripe);
         }
         match last {
@@ -888,7 +896,7 @@ mod tests {
     }
 
     fn press(world: &mut World) {
-        world.players[0].energy = 1.0;
+        world.players[0].ability.energy = 1.0;
         world.step(DT, &PlayerInput::default());
         world.step(
             DT,
@@ -938,14 +946,14 @@ mod tests {
         ] {
             let mut world: World = aboard(ship, &[], None);
             press(&mut world);
-            let left: f32 = world.players[0].energy;
+            let left: f32 = world.players[0].ability.energy;
             assert!(left < 0.6, "{ship:?} has {left} left");
             assert_eq!(world.devices.first().map(|d: &Device| d.kind), kind);
 
             let mut world: World = aboard(ship, &[], None);
-            world.players[0].energy = 0.2;
+            world.players[0].ability.energy = 0.2;
             world.invoke(0);
-            assert!(world.devices.is_empty() && world.players[0].energy == 0.2);
+            assert!(world.devices.is_empty() && world.players[0].ability.energy == 0.2);
         }
     }
 
@@ -1142,7 +1150,7 @@ mod tests {
         let hurt: f32 = hit(&mut world);
         world.open_field(0);
         assert_eq!(world.players[0].health, hurt, "it has to rest first");
-        world.players[0].rewind_rest = 0.0;
+        world.players[0].rewind.rest = 0.0;
         for _ in 0..(2.3 / DT) as usize {
             world.players[0].invulnerable = 1.0;
             world.step(DT, &PlayerInput::default());
@@ -1150,13 +1158,13 @@ mod tests {
         let late: f32 = world.players[0].health;
         world.open_field(0);
         assert_eq!(world.players[0].health, late, "it was too long ago");
-        assert_eq!(world.players[0].rewind_rest, 0.0);
+        assert_eq!(world.players[0].rewind.rest, 0.0);
 
         let charged = |seconds: f32| -> f32 {
             let mut world: World = aboard(Ship::Chrono, &[Upgrade::Stopwatch], None);
             hold(&mut world, seconds);
             wait(&mut world, 0.1);
-            world.players[0].charge
+            world.players[0].charge.level
         };
         assert!(charged(2.4) > 0.35 && charged(0.2) < 0.1);
 
@@ -1172,12 +1180,12 @@ mod tests {
 
         let mut world: World = aboard(Ship::Chrono, &[], Some(Relic::HourHand));
         hold(&mut world, 1.0);
-        let left: f32 = world.players[0].energy;
+        let left: f32 = world.players[0].ability.energy;
         world.spare_devices(0);
-        assert!(world.players[0].energy > left);
+        assert!(world.players[0].ability.energy > left);
 
         let mut world: World = aboard(Ship::Chrono, &[], Some(Relic::DejaVu));
-        world.players[0].charge = 1.0;
+        world.players[0].charge.level = 1.0;
         world.release_charge(0);
         let debts = |w: &World| -> usize {
             let due = |d: &&Device| -> bool { d.kind == DeviceKind::Debt };
@@ -1276,17 +1284,17 @@ mod tests {
     fn energy_only_comes_back_once_the_dome_is_down() {
         let mut world: World = aboard(Ship::Sentinel, &[], None);
         world.invoke(0);
-        let spent: f32 = world.players[0].energy;
+        let spent: f32 = world.players[0].ability.energy;
         assert!(world.devices.iter().any(|d: &Device| d.kind == DeviceKind::Dome));
         for _ in 0..120 {
             world.step(DT, &PlayerInput::default());
         }
-        assert_eq!(world.players[0].energy, spent);
+        assert_eq!(world.players[0].ability.energy, spent);
         world.devices.clear();
         for _ in 0..200 {
             world.step(DT, &PlayerInput::default());
         }
-        assert!(world.players[0].energy > spent);
+        assert!(world.players[0].ability.energy > spent);
     }
 
     #[test]
@@ -1331,7 +1339,7 @@ mod tests {
         hold(&mut world, 10, true);
         hold(&mut world, 2, false);
         assert!(world.wings.is_empty());
-        world.players[0].energy = 1.0;
+        world.players[0].ability.energy = 1.0;
         hold(&mut world, 50, true);
         hold(&mut world, 2, false);
         assert_eq!(world.wings.len(), 1);

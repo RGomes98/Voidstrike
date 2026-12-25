@@ -103,12 +103,12 @@ impl World {
     /// Remakes the flaw of every weapon carried, at a workshop.
     pub fn rework(&mut self) {
         for pilot in 0..self.players.len() {
-            let Some(quirk) = self.players[pilot].quirk else {
+            let Some(quirk) = self.players[pilot].arms.quirk else {
                 continue;
             };
             let others: Vec<Flaw> = Flaw::ALL.into_iter().filter(|f: &Flaw| *f != quirk.flaw).collect();
             let flaw: Flaw = others[self.rng.index(others.len())];
-            self.players[pilot].quirk = Some(Quirk { flaw, ..quirk });
+            self.players[pilot].arms.quirk = Some(Quirk { flaw, ..quirk });
             let pos: Vec2 = self.players[pilot].pos;
             self.fx.spawn_popup(
                 pos - Vec2::Y * 40.0,
@@ -445,8 +445,14 @@ impl World {
             _ => None,
         };
         let player: &mut Player = &mut self.players[pilot];
-        let hand: Vec<Card> =
-            deck::deal(&player.loadout, player.special, prize, &player.passed.0, ascends, &mut self.rng);
+        let hand: Vec<Card> = deck::deal(
+            &player.loadout,
+            player.arms.special,
+            prize,
+            &player.passed.0,
+            ascends,
+            &mut self.rng,
+        );
         player.passed.0 = hand.clone();
         hand
     }

@@ -21,16 +21,17 @@ use crate::{
         upgrade::{LoadoutState, Upgrade},
     },
     ships::{
-        device::{Device, DeviceKind},
+        device::{Device, DeviceKind, Rewind},
+        mirror::Mirror,
         quirk::Quirk,
         rivet::Rivet,
         ship::Ship,
-        tongue::{Lash, Leech, Reach},
+        tongue::{Lash, Leech, Mouth, Reach},
         weapon::{Bullet, WeaponType},
     },
     world::{
-        Arrivals, Asteroid, Beacon, Crossroads, Cue, Decoy, Hazard, Objective, Perils, Pickup, PickupKind, Player,
-        PlayerInput, Portal, Revival, Stats, Streak, World,
+        Ability, Aegis, Arms, Arrivals, Asteroid, Beacon, Charge, Crossroads, Cue, Decoy, Hazard, Objective, Perils,
+        Pickup, PickupKind, Player, PlayerInput, Portal, Revival, Stats, Streak, Warp, World,
         pace::{Late, Paces},
     },
 };
@@ -656,60 +657,84 @@ fn ship_state(p: &Player) -> ShipState {
         vel,
         facing,
         health,
-        energy,
-        charge,
-        charge_rest,
-        ammo,
+        arms:
+            Arms {
+                base,
+                special,
+                drawn: special_drawn,
+                quirk,
+                ammo,
+            },
+        ability:
+            Ability {
+                energy,
+                active: boosting,
+                // What the host flies the ship by: the crew sees what comes of it.
+                delay: _,
+                held: _,
+            },
+        charge:
+            Charge {
+                level: charge,
+                rest: charge_rest,
+                // Sent as `charging`, which is all there is to see of them.
+                held: _,
+                spent: _,
+                // What the host flies the ship by: the crew sees what comes of it.
+                spare: _,
+                kept: _,
+            },
+        aegis:
+            Aegis {
+                up: aegis,
+                // What the host flies the ship by: the crew sees what comes of it.
+                timer: _,
+            },
+        warp:
+            Warp {
+                unseen,
+                // What the host flies the ship by: the crew sees what comes of it.
+                ambush: _,
+                echo: _,
+                harvest: _,
+            },
+        mouth:
+            Mouth {
+                maw,
+                leech,
+                // Only for looks: elsewhere a lamprey's jaws don't snap shut as it swallows.
+                gulp: _,
+                // What the host flies the ship by: the crew sees what comes of it.
+                gorged: _,
+            },
+        mirror: Mirror {
+            left: mirror,
+            size: mirror_size,
+        },
         invulnerable,
         shoot_cooldown,
-        boosting,
-        aegis,
-        base,
-        special,
-        special_drawn,
-        quirk,
         hurt,
         revive,
         jolt,
         thrust,
         absent,
-        maw,
-        mirror,
-        mirror_size,
-        leech,
         grudge,
         riding,
-        unseen,
-        // Sent as `charging`, which is all there is to see of them.
-        charge_held: _,
-        charge_spent: _,
         // Sent apart: `ToCrew::Loadouts`, and `ToCrew::Stats` as the run ends.
         loadout: _,
         stats: _,
         // What the host flies the ship and deals its cards by: the crew sees what comes of it.
-        energy_delay: _,
-        ability_held: _,
-        ambush: _,
-        spare_charge: _,
-        charge_kept: _,
         volley: _,
         drone_cooldown: _,
-        aegis_timer: _,
         failsafe: _,
         rush: _,
-        echo: _,
-        warped: _,
         hourglass: _,
-        wounds: _,
-        rewind_rest: _,
-        gorged: _,
+        rewind: Rewind { wounds: _, rest: _ },
         deja: _,
         scorched: _,
         sight: _,
         souls: _,
         passed: _,
-        // Only for looks: elsewhere a lamprey's jaws don't snap shut as it swallows.
-        gulp: _,
     } = p;
     ShipState {
         pos: point(pos),
@@ -781,32 +806,32 @@ fn show_ship(player: &mut Player, state: &ShipState) {
     player.vel = vec(vel);
     player.facing = facing;
     player.health = health;
-    player.energy = energy;
-    player.charge = charge;
-    player.charge_rest = charge_rest;
-    player.ammo = ammo;
+    player.ability.energy = energy;
+    player.charge.level = charge;
+    player.charge.rest = charge_rest;
+    player.arms.ammo = ammo;
     player.invulnerable = invulnerable;
     player.shoot_cooldown = shoot_cooldown;
-    player.boosting = boosting;
-    player.aegis = aegis;
-    player.base = base;
-    player.special = special;
-    player.special_drawn = special_drawn;
-    player.quirk = quirk;
+    player.ability.active = boosting;
+    player.aegis.up = aegis;
+    player.arms.base = base;
+    player.arms.special = special;
+    player.arms.drawn = special_drawn;
+    player.arms.quirk = quirk;
     player.hurt = player.hurt.max(hurt);
     player.revive = revive;
     player.jolt = player.jolt.max(jolt);
     player.thrust = vec(thrust);
     player.absent = absent;
-    player.maw = maw;
-    player.mirror = mirror;
-    player.mirror_size = mirror_size;
+    player.mouth.maw = maw;
+    player.mirror.left = mirror;
+    player.mirror.size = mirror_size;
     player.grudge = grudge;
     player.riding = riding;
-    player.unseen = (vec(unseen.0), unseen.1);
-    player.charge_held = charging;
-    player.charge_spent = false;
-    player.leech = leech.map(|boss: u32| Leech {
+    player.warp.unseen = (vec(unseen.0), unseen.1);
+    player.charge.held = charging;
+    player.charge.spent = false;
+    player.mouth.leech = leech.map(|boss: u32| Leech {
         boss,
         offset: Vec2::ZERO,
         left: 1.0,
@@ -820,57 +845,77 @@ fn show_ship(player: &mut Player, state: &ShipState) {
         vel: _,
         facing: _,
         health: _,
-        energy: _,
-        charge: _,
-        charge_rest: _,
-        ammo: _,
+        arms:
+            Arms {
+                base: _,
+                special: _,
+                drawn: _,
+                quirk: _,
+                ammo: _,
+            },
+        ability:
+            Ability {
+                energy: _,
+                active: _,
+                // Not sent: see `ship_state`.
+                delay: _,
+                held: _,
+            },
+        charge:
+            Charge {
+                level: _,
+                rest: _,
+                held: _,
+                spent: _,
+                // Not sent: see `ship_state`.
+                spare: _,
+                kept: _,
+            },
+        aegis: Aegis {
+            up: _,
+            // Not sent: see `ship_state`.
+            timer: _,
+        },
+        warp:
+            Warp {
+                unseen: _,
+                // Not sent: see `ship_state`.
+                ambush: _,
+                echo: _,
+                harvest: _,
+            },
+        mouth:
+            Mouth {
+                maw: _,
+                leech: _,
+                // Not sent: see `ship_state`.
+                gulp: _,
+                gorged: _,
+            },
+        mirror: Mirror { left: _, size: _ },
         invulnerable: _,
         shoot_cooldown: _,
-        boosting: _,
-        aegis: _,
-        base: _,
-        special: _,
-        special_drawn: _,
-        quirk: _,
         hurt: _,
         revive: _,
         jolt: _,
         thrust: _,
         absent: _,
-        maw: _,
-        mirror: _,
-        mirror_size: _,
-        leech: _,
         grudge: _,
         riding: _,
-        unseen: _,
-        charge_held: _,
-        charge_spent: _,
         // Not sent with the rest: see `ship_state`.
         loadout: _,
         stats: _,
-        energy_delay: _,
-        ability_held: _,
-        ambush: _,
-        spare_charge: _,
-        charge_kept: _,
         volley: _,
         drone_cooldown: _,
-        aegis_timer: _,
         failsafe: _,
         rush: _,
-        echo: _,
-        warped: _,
         hourglass: _,
-        wounds: _,
-        rewind_rest: _,
-        gorged: _,
+        rewind: Rewind { wounds: _, rest: _ },
         deja: _,
         scorched: _,
         sight: _,
         souls: _,
         passed: _,
-        gulp: _,
     } = player;
 }
 

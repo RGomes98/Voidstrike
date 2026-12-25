@@ -119,7 +119,7 @@ impl World {
             perk.lend(&mut bullet);
         }
         let player: &Player = &self.players[pilot];
-        if player.loadout.holds(Relic::Anchor) && player.thrust == Vec2::ZERO && !player.boosting {
+        if player.loadout.holds(Relic::Anchor) && player.thrust == Vec2::ZERO && !player.ability.active {
             bullet.pierce += ANCHOR_PIERCE;
         }
         bullet
@@ -250,7 +250,7 @@ impl World {
             bullet.blast_damage *= share;
         }
 
-        let rush: f32 = if self.players[pilot].boosting && self.players[pilot].loadout.has(Upgrade::Afterburner) {
+        let rush: f32 = if self.players[pilot].ability.active && self.players[pilot].loadout.has(Upgrade::Afterburner) {
             1.4
         } else {
             1.0
@@ -399,10 +399,10 @@ impl World {
     /// it, and jumps at the end, so that charging longer always pays. Whatever
     /// the weapon has been fused with goes for this shot too.
     pub(crate) fn release_charge(&mut self, pilot: usize) {
-        let charge: f32 = self.players[pilot].charge;
-        let again: bool = charge >= 1.0 && std::mem::take(&mut self.players[pilot].spare_charge);
-        self.players[pilot].charge = if again { 1.0 } else { 0.0 };
-        self.players[pilot].charge_rest = if again {
+        let charge: f32 = self.players[pilot].charge.level;
+        let again: bool = charge >= 1.0 && std::mem::take(&mut self.players[pilot].charge.spare);
+        self.players[pilot].charge.level = if again { 1.0 } else { 0.0 };
+        self.players[pilot].charge.rest = if again {
             0.0
         } else {
             self.players[pilot].loadout.charge_rest() * charge
@@ -680,7 +680,7 @@ mod tests {
                 for _ in 0..40 {
                     world.players[0].equip(weapon);
                     if charged {
-                        world.players[0].charge = 1.0;
+                        world.players[0].charge.level = 1.0;
                         world.release_charge(0);
                     } else {
                         world.shoot(0);
@@ -716,7 +716,7 @@ mod tests {
             world.shoot(0);
         }
         assert_eq!(world.players[0].weapon(), WeaponType::Pulse);
-        assert_eq!(world.players[0].special, None);
+        assert_eq!(world.players[0].arms.special, None);
 
         for _ in 0..1000 {
             world.shoot(0);
@@ -729,7 +729,7 @@ mod tests {
         let mut world: World = empty_world();
         world.players[0].equip(WeaponType::Missiles);
         world.shoot(0);
-        let (plain_rest, plain_ammo): (f32, f32) = (world.players[0].shoot_cooldown, world.players[0].ammo);
+        let (plain_rest, plain_ammo): (f32, f32) = (world.players[0].shoot_cooldown, world.players[0].arms.ammo);
 
         world.players[0].loadout.grant(Upgrade::Hypercycle);
         world.players[0].equip(WeaponType::Missiles);
@@ -738,8 +738,9 @@ mod tests {
         let per_second = |rest: f32, ammo: f32| -> f32 { (full - ammo) / rest };
         assert!(world.players[0].shoot_cooldown < plain_rest);
         assert!(
-            (per_second(world.players[0].shoot_cooldown, world.players[0].ammo) - per_second(plain_rest, plain_ammo))
-                .abs()
+            (per_second(world.players[0].shoot_cooldown, world.players[0].arms.ammo)
+                - per_second(plain_rest, plain_ammo))
+            .abs()
                 < 0.01
         );
     }
@@ -809,10 +810,10 @@ mod tests {
 
         let weak: [(EnemyKind, Vec2); 1] = [(EnemyKind::Spore, Vec2::new(220.0, 60.0))];
         let mut reclaim: World = after_one_shot(WeaponType::Railgun, Some(Upgrade::Recycler), &weak);
-        let before: f32 = reclaim.players[0].ammo;
+        let before: f32 = reclaim.players[0].arms.ammo;
         fly(&mut reclaim, 30);
-        assert!(reclaim.players[0].ammo > before);
-        assert!(reclaim.players[0].ammo <= WeaponType::Railgun.stats().ammo);
+        assert!(reclaim.players[0].arms.ammo > before);
+        assert!(reclaim.players[0].arms.ammo <= WeaponType::Railgun.stats().ammo);
     }
 
     #[test]
@@ -873,17 +874,17 @@ mod tests {
                 world.players[0].loadout.grant(fusion);
             }
             if WeaponType::PICKUPS.contains(&weapon) {
-                world.players[0].special = Some(weapon);
-                world.players[0].special_drawn = true;
-                world.players[0].ammo = weapon.stats().ammo;
+                world.players[0].arms.special = Some(weapon);
+                world.players[0].arms.drawn = true;
+                world.players[0].arms.ammo = weapon.stats().ammo;
             } else {
-                world.players[0].base = weapon;
+                world.players[0].arms.base = weapon;
             }
             let mut seen: String = String::new();
             for step in 0..420 {
                 if step % 210 == 0 {
                     world.players[0].facing = if step == 0 { 0.0 } else { -PI / 2.0 };
-                    world.players[0].charge = 1.0;
+                    world.players[0].charge.level = 1.0;
                     world.release_charge(0);
                 }
                 fly(&mut world, 1);
@@ -895,7 +896,7 @@ mod tests {
                     .map(|e: &Enemy| e.stun + e.chill + 2.0 * e.burn + e.venom + e.vel.length())
                     .sum();
                 let shots: usize = world.bullets.len() + world.echoes.len();
-                seen += &format!("{shots} {health} {held} {}\n", world.players[0].ammo);
+                seen += &format!("{shots} {health} {held} {}\n", world.players[0].arms.ammo);
             }
             seen
         };
@@ -943,7 +944,7 @@ mod tests {
                     .play(Card::Tune(WeaponType::Pulse, Tuning::Damage));
             }
             if charged {
-                world.players[0].charge = 1.0;
+                world.players[0].charge.level = 1.0;
                 world.release_charge(0);
             } else {
                 world.shoot(0);
@@ -983,7 +984,7 @@ mod tests {
             world.arena = Arena::open();
             let ship: Vec2 = Vec2::new(900.0, 600.0);
             (world.players[0].pos, world.players[0].facing) = (ship, 0.0);
-            world.players[0].base = WeaponType::Hammer;
+            world.players[0].arms.base = WeaponType::Hammer;
             for trick in tricks {
                 world.players[0].loadout.grant(*trick);
             }
@@ -993,7 +994,7 @@ mod tests {
                 let foe: &mut Enemy = world.enemies.last_mut().unwrap();
                 (foe.health, foe.max_health, foe.stun) = (1e6, 1e6, 99.0);
             }
-            world.players[0].charge = 1.0;
+            world.players[0].charge.level = 1.0;
             world.release_charge(0);
             let strong: f32 = world.bullets[0].damage;
             fly(&mut world, 40);
@@ -1031,9 +1032,9 @@ mod tests {
 
         world.players[0].health = 10.0;
         assert_eq!(world.damage_multiplier(0), 1.6);
-        world.players[0].charge = 1.0;
+        world.players[0].charge.level = 1.0;
         assert!((world.damage_multiplier(0) - 2.0).abs() < 0.001);
-        world.players[0].ambush = 1.0;
+        world.players[0].warp.ambush = 1.0;
         assert!((world.damage_multiplier(0) - 2.15).abs() < 0.001);
     }
 
@@ -1043,15 +1044,15 @@ mod tests {
         world.players[0].loadout.grant(Upgrade::TwinCell);
         world.fill_charge(0);
         world.release_charge(0);
-        assert_eq!(world.players[0].charge, 1.0);
+        assert_eq!(world.players[0].charge.level, 1.0);
         world.release_charge(0);
-        assert_eq!(world.players[0].charge, 0.0);
+        assert_eq!(world.players[0].charge.level, 0.0);
     }
 
     fn with_quirk(weapon: WeaponType, perk: Perk, flaw: Flaw) -> World {
         let mut world: World = empty_world();
         world.players[0].equip(weapon);
-        world.players[0].quirk = Some(Quirk { perk, flaw });
+        world.players[0].arms.quirk = Some(Quirk { perk, flaw });
         world
     }
 
@@ -1070,12 +1071,12 @@ mod tests {
         let mut slow: World = with_quirk(WeaponType::Railgun, Perk::Freezing, Flaw::Rate);
         assert_eq!(slow.forge(0, Vec2::ZERO, Vec2::X).damage, shot.damage);
         assert!(slow.cooldown(0) > usual.cooldown(0));
-        slow.players[0].special_drawn = false;
-        assert!(!slow.forge(0, Vec2::ZERO, Vec2::X).chills && slow.players[0].quirk.is_some());
+        slow.players[0].arms.drawn = false;
+        assert!(!slow.forge(0, Vec2::ZERO, Vec2::X).chills && slow.players[0].arms.quirk.is_some());
 
         let mut spent: World = with_quirk(WeaponType::Railgun, Perk::Freezing, Flaw::Rate);
         spent.players[0].spend_ammo(f32::MAX);
-        assert!(spent.players[0].quirk.is_none());
+        assert!(spent.players[0].arms.quirk.is_none());
 
         let mut ion: World = with_quirk(WeaponType::Ion, Perk::Venomous, Flaw::Rate);
         let ahead: Vec2 = ion.players[0].pos + Vec2::X * 100.0;
@@ -1085,7 +1086,7 @@ mod tests {
         assert!(ion.enemies[0].venom > 0.0);
 
         let mut charged: World = with_quirk(WeaponType::Scatter, Perk::Ricochet, Flaw::Power);
-        charged.players[0].charge = 1.0;
+        charged.players[0].charge.level = 1.0;
         charged.release_charge(0);
         assert!(charged.bullets.iter().all(|b: &Bullet| b.bounces > 0));
     }

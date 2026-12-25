@@ -122,12 +122,12 @@ fn stops_charge_and_pay_what_they_say() {
     assert!((world.players[0].loadout.max_health() - whole * (1.0 - ALTAR_TOLL)).abs() < 1e-3);
     assert!(world.players[0].health <= world.players[0].loadout.max_health());
 
-    world.players[0].quirk = Some(Quirk {
+    world.players[0].arms.quirk = Some(Quirk {
         perk: Perk::Seeking,
         flaw: Flaw::Rate,
     });
     world.rework();
-    let quirk: Quirk = world.players[0].quirk.unwrap();
+    let quirk: Quirk = world.players[0].arms.quirk.unwrap();
     assert!(quirk.perk == Perk::Seeking && quirk.flaw != Flaw::Rate);
 
     world.crossroads.risky = true;
@@ -290,8 +290,8 @@ fn weapons_found_beyond_known_space_are_unlike_others() {
         world.step(DT, &PlayerInput::default());
         assert_eq!(world.players[0].quirk(), Some(quirk));
         let full: f32 = world.players[0].loadout.ammo(world.players[0].weapon());
-        assert_eq!(world.players[0].ammo < full, quirk.flaw == Flaw::Ammo);
-        assert_eq!(world.players[0].ammo, world.room(0));
+        assert_eq!(world.players[0].arms.ammo < full, quirk.flaw == Flaw::Ammo);
+        assert_eq!(world.players[0].arms.ammo, world.room(0));
         assert_eq!(world.players[0].share(Flaw::Speed) < 1.0, quirk.flaw == Flaw::Speed);
 
         world.swap_weapon(0);

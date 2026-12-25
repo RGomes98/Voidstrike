@@ -463,7 +463,7 @@ mod tests {
             let mut world: World = empty_world();
             world.players[0].pos = Vec2::new(100.0, 190.0);
             world.players[0].equip(weapon);
-            world.players[0].charge = 1.0;
+            world.players[0].charge.level = 1.0;
             add_enemy(&mut world, EnemyKind::Skitter, Vec2::new(420.0, 190.0));
             world.release_charge(0);
             fly(&mut world, 60);
@@ -476,7 +476,7 @@ mod tests {
         let mut world: World = empty_world();
         world.players[0].pos = Vec2::new(100.0, 60.0);
         world.players[0].equip(WeaponType::Plasma);
-        world.players[0].charge = 1.0;
+        world.players[0].charge.level = 1.0;
         add_enemy(&mut world, EnemyKind::Behemoth, Vec2::new(300.0, 60.0));
         world.release_charge(0);
         world.step_combat(DT, false);
@@ -509,7 +509,7 @@ mod tests {
             world.arena = Arena::open();
             let ship: Vec2 = Vec2::new(900.0, 600.0);
             (world.players[0].pos, world.players[0].facing) = (ship, 0.0);
-            world.players[0].base = WeaponType::Needle;
+            world.players[0].arms.base = WeaponType::Needle;
             for trick in tricks {
                 world.players[0].loadout.grant(*trick);
             }
@@ -521,7 +521,7 @@ mod tests {
             world
                 .bullets
                 .push(Bullet::hostile(ship - Vec2::X * 190.0, Vec2::X * 300.0, 5.0));
-            world.players[0].charge = 1.0;
+            world.players[0].charge.level = 1.0;
             world.release_charge(0);
             let blades: usize = world.bullets.iter().filter(|b: &&Bullet| b.friendly).count();
             world.players[0].facing = std::f32::consts::FRAC_PI_2;
@@ -551,8 +551,8 @@ mod tests {
     fn phase_blades_come_back_and_hit_on_the_way() {
         let mut world: World = empty_world();
         world.players[0].pos = Vec2::new(100.0, 60.0);
-        world.players[0].base = WeaponType::Needle;
-        world.players[0].charge = 1.0;
+        world.players[0].arms.base = WeaponType::Needle;
+        world.players[0].charge.level = 1.0;
         add_enemy(&mut world, EnemyKind::Warden, Vec2::new(300.0, 60.0));
         world.enemies[0].turn = PI;
         world.enemies[0].health = 100_000.0;
@@ -571,7 +571,7 @@ mod tests {
         world.enemies.clear();
         world.players[0].pos = Vec2::new(600.0, 600.0);
         world.players[0].facing = 0.0;
-        world.players[0].base = WeaponType::Disc;
+        world.players[0].arms.base = WeaponType::Disc;
         for fusion in fusions {
             world.players[0].loadout.grant(*fusion);
         }
@@ -650,12 +650,12 @@ mod tests {
             world.fx.record();
             world.players[0].pos = Vec2::new(100.0, 190.0);
             world.players[0].facing = 0.0;
-            world.players[0].base = weapon;
+            world.players[0].arms.base = weapon;
             if phased {
                 world.players[0].loadout.grant(Upgrade::Phased);
                 world.shoot(0);
             } else {
-                world.players[0].charge = 1.0;
+                world.players[0].charge.level = 1.0;
                 world.release_charge(0);
             }
             fly(&mut world, 30);
@@ -676,8 +676,8 @@ mod tests {
         world.enemies.clear();
         world.players[0].pos = Vec2::new(100.0, 190.0);
         world.players[0].facing = 0.0;
-        world.players[0].base = WeaponType::Needle;
-        world.players[0].charge = 1.0;
+        world.players[0].arms.base = WeaponType::Needle;
+        world.players[0].charge.level = 1.0;
         world.release_charge(0);
         assert!(!world.bullets.is_empty());
         let mut came_back: bool = false;
@@ -694,8 +694,8 @@ mod tests {
     fn phase_blades_find_their_way_back_however_far_the_ship_warped() {
         let mut world: World = empty_world();
         world.players[0].pos = Vec2::new(300.0, 300.0);
-        world.players[0].base = WeaponType::Needle;
-        world.players[0].charge = 1.0;
+        world.players[0].arms.base = WeaponType::Needle;
+        world.players[0].charge.level = 1.0;
         world.release_charge(0);
         let blades: usize = world.bullets.len();
         assert!(blades > 0);

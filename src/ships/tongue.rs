@@ -109,6 +109,17 @@ pub struct Leech {
     pub health: f32,
 }
 
+/// The mouth of a lamprey: how far open its `maw` is, from 0 to 1, how much is left of a
+/// `gulp`, how much longer it hits harder for, `gorged` on what it swallowed, and the
+/// boss it is latched onto, if any.
+#[derive(Default)]
+pub struct Mouth {
+    pub maw:    f32,
+    pub gulp:   f32,
+    pub gorged: f32,
+    pub leech:  Option<Leech>,
+}
+
 impl Lash {
     /// Where its tip is, from its ship at `mouth`.
     pub fn end(&self, mouth: Vec2) -> Vec2 {
@@ -403,7 +414,7 @@ impl World {
     /// in to.
     fn latch(&mut self, pilot: usize, boss: u32, at: Vec2) {
         let player = &mut self.players[pilot];
-        player.leech = Some(Leech {
+        player.mouth.leech = Some(Leech {
             boss,
             offset: player.pos - at,
             left: LEECH_TIME,
@@ -421,7 +432,7 @@ impl World {
     /// leaping or diving, or falling.
     pub(crate) fn step_leeches(&mut self, dt: f32) {
         for pilot in 0..self.players.len() {
-            let Some(mut leech) = self.players[pilot].leech else {
+            let Some(mut leech) = self.players[pilot].mouth.leech else {
                 continue;
             };
             let boss: Option<(usize, Vec2, bool)> = self
@@ -444,10 +455,10 @@ impl World {
                         leech.bite += LEECH_BITE;
                         self.leech_bite(pilot, index);
                     }
-                    self.players[pilot].leech = Some(leech);
+                    self.players[pilot].mouth.leech = Some(leech);
                 }
                 Some((_, at, _)) => self.shake_off(pilot, at),
-                None => self.players[pilot].leech = None,
+                None => self.players[pilot].mouth.leech = None,
             }
         }
     }
@@ -467,7 +478,7 @@ impl World {
     /// is flung away from it.
     fn shake_off(&mut self, pilot: usize, at: Vec2) {
         let player = &mut self.players[pilot];
-        player.leech = None;
+        player.mouth.leech = None;
         let away: Vec2 = (player.pos - at).normalise();
         player.vel = away * LEECH_FLING;
         player.invulnerable = player.invulnerable.max(0.3);
@@ -509,7 +520,7 @@ impl World {
         self.heal(pilot, mend + per * size + extra);
         let facing: Vec2 = from_angle(self.players[pilot].facing);
         self.players[pilot].vel -= facing * GULP_KICK;
-        self.players[pilot].gulp = 1.0;
+        self.players[pilot].mouth.gulp = 1.0;
         if maw {
             let player = &mut self.players[pilot];
             player.invulnerable = player.invulnerable.max(MAW_GULP_GUARD);
@@ -518,7 +529,7 @@ impl World {
             self.top_up(pilot, crate::ships::device::GULP_CHARGE);
         }
         if self.players[pilot].loadout.has(Upgrade::Gorged) {
-            self.players[pilot].gorged = crate::ships::device::GORGED_TIME;
+            self.players[pilot].mouth.gorged = crate::ships::device::GORGED_TIME;
         }
         let color = self.ship_color(pilot);
         self.fx.spawn_ring(mouth, 26.0, color);
@@ -536,7 +547,7 @@ impl World {
     /// Whether the maw of the ship `pilot` is open to suck foes in.
     pub fn maw_open(&self, pilot: usize) -> bool {
         let player = &self.players[pilot];
-        player.loadout.ship == crate::ships::ship::Ship::Lamprey && player.boosting && player.alive()
+        player.loadout.ship == crate::ships::ship::Ship::Lamprey && player.ability.active && player.alive()
     }
 
     /// How far the maw of the ship `pilot` sucks.
@@ -552,7 +563,7 @@ impl World {
             let open: bool = self.maw_open(pilot);
             let opening: f32 = if open { MAW_OPENING } else { -MAW_OPENING };
             let player = &mut self.players[pilot];
-            player.maw = (player.maw + opening * dt).clamp(0.0, 1.0);
+            player.mouth.maw = (player.mouth.maw + opening * dt).clamp(0.0, 1.0);
             if !open {
                 continue;
             }
@@ -767,25 +778,25 @@ mod tests {
         for _ in 0..(5.0 / DT) as usize {
             world.enemies[0].pos = Vec2::new(850.0, 600.0);
             world.step_combat(DT, false);
-            if world.players[0].leech.is_some() {
+            if world.players[0].mouth.leech.is_some() {
                 latched += DT;
                 let gap: f32 = (world.players[0].pos - world.enemies[0].pos).length();
                 assert!(gap < world.enemies[0].kind.stats().size);
             }
         }
         assert!((LEECH_TIME - 0.1..LEECH_TIME + 0.1).contains(&latched), "{latched}");
-        assert!(world.players[0].leech.is_none() && world.players[0].health > 40.0);
+        assert!(world.players[0].mouth.leech.is_none() && world.players[0].health > 40.0);
         assert!(world.enemies[0].health < world.enemies[0].max_health);
 
         let mut world: World = feeding(&[(EnemyKind::Overlord, Vec2::new(850.0, 600.0), 1.0)]);
         world.enemies[0].attacks.clear();
         world.lash(0, Some(1.0));
-        while world.players[0].leech.is_none() {
+        while world.players[0].mouth.leech.is_none() {
             world.step_combat(DT, false);
         }
         world.players[0].health -= LEECH_SHAKE;
         world.step_combat(DT, false);
-        assert!(world.players[0].leech.is_none());
+        assert!(world.players[0].mouth.leech.is_none());
     }
 
     #[test]
@@ -819,7 +830,7 @@ mod tests {
                 ..PlayerInput::default()
             };
             world.step(DT, &held);
-            let open: bool = world.players[0].maw > 0.0;
+            let open: bool = world.players[0].mouth.maw > 0.0;
             guarded |= world.players[0].invulnerable > 0.0;
             spared &= !open || world.players[0].health == world.players[0].loadout.max_health();
         }
@@ -828,6 +839,6 @@ mod tests {
         let size: f32 = world.enemies[0].kind.stats().size;
         assert!((world.enemies[0].pos - world.mouth(0)).length() < size);
         assert!(guarded && spared);
-        assert!(world.players[0].maw <= 0.0 && world.players[0].energy < 0.6);
+        assert!(world.players[0].mouth.maw <= 0.0 && world.players[0].ability.energy < 0.6);
     }
 }

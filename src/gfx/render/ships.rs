@@ -97,7 +97,7 @@ pub(super) fn draw_unseen(world: &World, canvas: &mut Canvas, art: &Art, pilot: 
     const SHREDS: usize = 14;
     const FOOLED: f32 = 620.0;
     let player: &Player = &world.players[pilot];
-    let (ghost, left): (Vec2, f32) = player.unseen;
+    let (ghost, left): (Vec2, f32) = player.warp.unseen;
     if left <= 0.0 {
         return;
     }
@@ -259,7 +259,7 @@ pub(super) fn draw_tongues(world: &World, canvas: &mut Canvas, art: &Art) {
         }
     }
     for pilot in 0..world.players.len() {
-        let Some(leech) = world.players[pilot].leech else {
+        let Some(leech) = world.players[pilot].mouth.leech else {
             continue;
         };
         let Some(boss) = world.enemies.iter().find(|e: &&Enemy| e.id == leech.boss) else {
@@ -295,11 +295,11 @@ pub(super) fn draw_maws(world: &World, canvas: &mut Canvas, art: &Art) {
         let player: &Player = &world.players[pilot];
         let mouth: Vec2 = world.mouth(pilot);
         let facing: Vec2 = from_angle(player.facing);
-        if player.gulp > 0.0 {
-            let lump: Vec2 = mouth - facing * ((1.0 - player.gulp) * 22.0);
-            canvas.disc(lump, 3.0 * PIXEL * player.gulp + PIXEL, flesh.lerp(Color::BLACK, 0.3));
+        if player.mouth.gulp > 0.0 {
+            let lump: Vec2 = mouth - facing * ((1.0 - player.mouth.gulp) * 22.0);
+            canvas.disc(lump, 3.0 * PIXEL * player.mouth.gulp + PIXEL, flesh.lerp(Color::BLACK, 0.3));
         }
-        let opening: f32 = player.maw;
+        let opening: f32 = player.mouth.maw;
         if opening > 0.0 {
             let reach: f32 = world.maw_reach(pilot);
             canvas.blend(Blend::Additive);
@@ -353,12 +353,12 @@ fn jaw(world: &World, pilot: usize) -> (f32, f32) {
             _ => 0.0,
         })
         .fold(0.0, f32::max);
-    let latched: f32 = if player.leech.is_some() { 0.7 } else { 0.0 };
-    let open: f32 = player.maw.max(reeling).max(latched);
-    if player.gulp <= 0.6 {
+    let latched: f32 = if player.mouth.leech.is_some() { 0.7 } else { 0.0 };
+    let open: f32 = player.mouth.maw.max(reeling).max(latched);
+    if player.mouth.gulp <= 0.6 {
         return (open, 0.0);
     }
-    let bitten: f32 = (1.0 - player.gulp) / 0.4;
+    let bitten: f32 = (1.0 - player.mouth.gulp) / 0.4;
     let gape: f32 = open.max(1.0 - bitten) * (1.0 - 0.9 * (PI * bitten).sin());
     let clash: f32 = if (0.35..0.75).contains(&bitten) {
         1.0 - (bitten - 0.35) / 0.4
@@ -406,7 +406,7 @@ pub(super) fn draw_player(world: &World, canvas: &mut Canvas, art: &Art, pilot: 
     }
 
     let blinking: bool = player.invulnerable > 0.0 && !world.demo && (world.time * 20.0).sin() > 0.0;
-    let cloaked: bool = player.unseen.1 > 0.0;
+    let cloaked: bool = player.warp.unseen.1 > 0.0;
     let alpha: f32 = match blinking {
         _ if cloaked => 0.45 + 0.1 * (world.time * 12.0).sin(),
         true => 0.35,
@@ -416,22 +416,22 @@ pub(super) fn draw_player(world: &World, canvas: &mut Canvas, art: &Art, pilot: 
     let color: Color = opaque(world.ship_color(pilot));
     canvas.image(art.ship(ship, player.facing), player.pos, 1.0, Color::WHITE.with_alpha(alpha));
 
-    if ship == Ship::Bulwark && player.boosting {
+    if ship == Ship::Bulwark && player.ability.active {
         let pulse: f32 = 0.75 + 0.2 * (world.time * 18.0).sin();
         canvas.image(&art.shield, player.pos, 1.0, color.with_alpha(pulse));
         if player.loadout.holds(Relic::Bastion) {
             canvas.ring(player.pos, GUARD_RADIUS * BASTION_REACH, color.with_alpha(0.6 * pulse));
         }
     }
-    if player.aegis {
+    if player.aegis.up {
         canvas.ring(player.pos, 39.0, color.with_alpha(0.7));
     }
     if let Some(rock) = world.satellite(pilot) {
         canvas.image(art.asteroid(world.time), rock, 1.0, Color::WHITE);
     }
-    if player.energy < 1.0 {
+    if player.ability.energy < 1.0 {
         let pos: Vec2 = snapped(player.pos + Vec2::new(-PLAYER_SIZE, PLAYER_SIZE + 12.0));
-        canvas.bar(pos, Vec2::new(2.0 * PLAYER_SIZE, PIXEL), player.energy, color);
+        canvas.bar(pos, Vec2::new(2.0 * PLAYER_SIZE, PIXEL), player.ability.energy, color);
     }
 }
 
@@ -457,11 +457,11 @@ fn draw_wreck(world: &World, canvas: &mut Canvas, art: &Art, pilot: usize) {
 /// pulsing with sparks around it once full.
 pub(super) fn draw_charge(world: &World, canvas: &mut Canvas, art: &Art, pilot: usize) {
     let player: &Player = &world.players[pilot];
-    if player.charge <= 0.0 || !world.players[pilot].alive() {
+    if player.charge.level <= 0.0 || !world.players[pilot].alive() {
         return;
     }
 
-    let full: bool = player.charge >= 1.0;
+    let full: bool = player.charge.level >= 1.0;
     let pulse: f32 = if full {
         0.5 + 0.5 * (world.time * 9.0).sin()
     } else {
@@ -470,22 +470,26 @@ pub(super) fn draw_charge(world: &World, canvas: &mut Canvas, art: &Art, pilot: 
     let color: Color = opaque(player.weapon().color());
     let nose: Vec2 = world.muzzle(pilot);
 
-    let halo: f32 = 0.08 + 0.1 * player.charge + 0.14 * pulse;
+    let halo: f32 = 0.08 + 0.1 * player.charge.level + 0.14 * pulse;
     draw_glow(
         canvas,
         art,
         player.pos,
-        0.6 + player.charge * 0.6 + pulse * 0.2,
+        0.6 + player.charge.level * 0.6 + pulse * 0.2,
         color.with_alpha(halo),
     );
     draw_glow(
         canvas,
         art,
         nose,
-        0.2 + player.charge * 0.3 + pulse * 0.1,
+        0.2 + player.charge.level * 0.3 + pulse * 0.1,
         color.with_alpha(0.6),
     );
-    canvas.square(nose, 3.0 + player.charge * 6.0 + pulse * 6.0, Color::rgba(1.0, 1.0, 1.0, 0.8));
+    canvas.square(
+        nose,
+        3.0 + player.charge.level * 6.0 + pulse * 6.0,
+        Color::rgba(1.0, 1.0, 1.0, 0.8),
+    );
 
     if full {
         for i in 0..3 {
@@ -533,7 +537,7 @@ pub(super) fn draw_mirrors(world: &World, canvas: &mut Canvas, art: &Art) {
         };
         let player: &Player = &world.players[pilot];
         let color: Color = opaque(world.ship_color(pilot));
-        let fading: bool = player.mirror < 0.25 && (world.time * 20.0).fract() < 0.5;
+        let fading: bool = player.mirror.left < 0.25 && (world.time * 20.0).fract() < 0.5;
         let strength: f32 = if fading { 0.4 } else { 1.0 };
         let facing: f32 = player.facing;
         canvas.disc(center, radius, color.lerp(Color::BLACK, 0.55).with_alpha(0.55 * strength));

@@ -335,7 +335,11 @@ fn gather(world: &World, dark: bool, lamps: &mut Vec<Lamp>) {
     for (pilot, player) in world.players.iter().enumerate() {
         if player.alive() {
             let color: Rgb = player.weapon().color();
-            put(world.muzzle(pilot), color, (150.0, 0.6 * player.charge, 0.03 * player.charge));
+            put(
+                world.muzzle(pilot),
+                color,
+                (150.0, 0.6 * player.charge.level, 0.03 * player.charge.level),
+            );
         } else if !player.absent {
             put(player.pos, world.ship_color(pilot), (130.0, LIT, 0.02));
         }

@@ -524,7 +524,7 @@ mod tests {
             let mut world: World = empty_world();
             world.players[0].pos = Vec2::new(100.0, 60.0);
             world.players[0].equip(WeaponType::Railgun);
-            world.players[0].charge = 1.0;
+            world.players[0].charge.level = 1.0;
             for y in [42.0, 78.0] {
                 add_enemy(&mut world, EnemyKind::Behemoth, Vec2::new(260.0, y));
             }
@@ -551,7 +551,7 @@ mod tests {
     fn a_charged_shot_swallows_enemy_bullets() {
         let mut world: World = empty_world();
         world.players[0].pos = Vec2::new(100.0, 60.0);
-        world.players[0].charge = 1.0;
+        world.players[0].charge.level = 1.0;
         world.release_charge(0);
         world
             .bullets
@@ -587,7 +587,7 @@ mod tests {
                 let foe: &mut Enemy = world.enemies.last_mut().unwrap();
                 (foe.health, foe.max_health, foe.stun) = (1e6, 1e6, 99.0);
             }
-            world.players[0].charge = 1.0;
+            world.players[0].charge.level = 1.0;
             world.release_charge(0);
             let whole: f32 = world.bullets[0].damage;
             let mut most: usize = 0;

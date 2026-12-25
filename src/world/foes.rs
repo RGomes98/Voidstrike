@@ -11,14 +11,14 @@ impl World {
             .map(|p: &Player| {
                 (
                     p.pos,
-                    p.alive() && p.leech.is_none() && !(p.loadout.ship == Ship::Bulwark && p.boosting),
+                    p.alive() && p.mouth.leech.is_none() && !(p.loadout.ship == Ship::Bulwark && p.ability.active),
                 )
             })
             .collect();
         let flying: Vec<bool> = self.players.iter().map(Player::alive).collect();
-        let unseen: Vec<(Vec2, f32)> = self.players.iter().map(|p: &Player| p.unseen).collect();
+        let unseen: Vec<(Vec2, f32)> = self.players.iter().map(|p: &Player| p.warp.unseen).collect();
         let maws: Vec<(Vec2, f32)> = (0..self.players.len())
-            .filter(|&pilot: &usize| self.players[pilot].maw > 0.0)
+            .filter(|&pilot: &usize| self.players[pilot].mouth.maw > 0.0)
             .map(|pilot: usize| (self.players[pilot].pos, self.maw_reach(pilot)))
             .collect();
         let beacon: Option<Vec2> = self.objective.beacon.as_ref().map(|b: &Beacon| b.pos);
@@ -242,7 +242,7 @@ impl World {
     fn mimic(&mut self, pos: Vec2, aim: Vec2) {
         let angle: f32 = aim.y.atan2(aim.x);
         let target: usize = self.nearest_ship(pos).unwrap_or(0);
-        let (count, spread, size, speed): (i32, f32, f32, f32) = match self.players[target].base {
+        let (count, spread, size, speed): (i32, f32, f32, f32) = match self.players[target].arms.base {
             WeaponType::Hammer => (9, 0.14, 24.0, 430.0),
             WeaponType::Needle => (3, 0.3, 27.0, 620.0),
             _ => (1, 0.0, 45.0, 560.0),
@@ -829,10 +829,10 @@ impl World {
             }
         }
         let killer: &mut Player = &mut self.players[slayer];
-        let refuels: bool = killer.boosting && killer.loadout.has(Upgrade::Refuel);
-        let harvests: bool = killer.warped > 0.0 && killer.loadout.has(Upgrade::Harvest);
+        let refuels: bool = killer.ability.active && killer.loadout.has(Upgrade::Refuel);
+        let harvests: bool = killer.warp.harvest > 0.0 && killer.loadout.has(Upgrade::Harvest);
         if refuels || harvests {
-            killer.energy = (killer.energy + ENERGY_PER_KILL).min(1.0);
+            killer.ability.energy = (killer.ability.energy + ENERGY_PER_KILL).min(1.0);
             let (to, color): (Vec2, Rgb) = (killer.pos, self.ship_color(slayer));
             self.fx.spawn_wisp(enemy.pos, to, color);
         }
@@ -1013,14 +1013,14 @@ impl World {
     /// Charges the player's shot a little, for a kill.
     fn siphon(&mut self, pilot: usize) {
         let gain: f32 = self.players[pilot].loadout.charge_per_kill();
-        if gain <= 0.0 || self.players[pilot].charge >= 1.0 {
+        if gain <= 0.0 || self.players[pilot].charge.level >= 1.0 {
             return;
         }
 
-        self.players[pilot].charge += gain;
-        self.players[pilot].charge_kept += gain;
-        if self.players[pilot].charge >= 1.0 {
-            self.players[pilot].charge_spent = true;
+        self.players[pilot].charge.level += gain;
+        self.players[pilot].charge.kept += gain;
+        if self.players[pilot].charge.level >= 1.0 {
+            self.players[pilot].charge.spent = true;
             self.fill_charge(pilot);
         }
     }

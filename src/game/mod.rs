@@ -444,7 +444,7 @@ impl Voidstrike {
     fn bend_music(&mut self, ctx: &mut dyn GameContext<Action>) {
         let player: &Player = &self.world.players[self.me];
         let slowed: bool =
-            matches!(self.phase, Phase::Playing) && player.boosting && player.loadout.ship == Ship::Chrono;
+            matches!(self.phase, Phase::Playing) && player.ability.active && player.loadout.ship == Ship::Chrono;
         if std::mem::replace(&mut self.slowed, slowed) != slowed {
             let (speed, fade): (f32, f32) = if slowed { SLOW_MUSIC } else { (1.0, 0.5) };
             ctx.set_music_speed(speed, fade);
@@ -1295,7 +1295,7 @@ impl Game for Voidstrike {
         let before: Option<Stage> = phase.stage();
         self.hit_mark = (self.hit_mark - dt).max(0.0);
         self.kill_mark = (self.kill_mark - dt).max(0.0);
-        self.world.players[self.me].charge_held &= ctx.input().held(Action::Charge) || matches!(phase, Phase::Playing);
+        self.world.players[self.me].charge.held &= ctx.input().held(Action::Charge) || matches!(phase, Phase::Playing);
         self.phase = self.advance(phase, ctx, dt);
         self.bend_music(ctx);
         self.announce(before, ctx);
@@ -1381,19 +1381,22 @@ impl Game for Voidstrike {
         if self.pad.active && battle {
             let look: Look = Look {
                 color:  world.ship_color(self.me),
-                charge: world.players[self.me].charge,
-                spare:  [Some(world.players[self.me].base), world.players[self.me].special]
-                    .into_iter()
-                    .flatten()
-                    .find(|w: &WeaponType| *w != world.players[self.me].weapon()),
+                charge: world.players[self.me].charge.level,
+                spare:  [
+                    Some(world.players[self.me].arms.base),
+                    world.players[self.me].arms.special,
+                ]
+                .into_iter()
+                .flatten()
+                .find(|w: &WeaponType| *w != world.players[self.me].weapon()),
             };
             touch::draw(&mut canvas, art, &self.pad, frame.bounds, &look);
         }
         if let Some(cursor) = frame.cursor.filter(|_: &Vec2| battle && !self.pad.active) {
             let player: &Player = &world.players[self.me];
             let weapon: WeaponType = player.weapon();
-            let rest: f32 = player.charge_rest / player.loadout.charge_rest();
-            hud::draw_lock(&mut canvas, cursor, (player.charge, rest), weapon.color(), time);
+            let rest: f32 = player.charge.rest / player.loadout.charge_rest();
+            hud::draw_lock(&mut canvas, cursor, (player.charge.level, rest), weapon.color(), time);
             Crosshair {
                 weapon,
                 kick: (player.shoot_cooldown / weapon.stats().cooldown).clamp(0.0, 1.0),

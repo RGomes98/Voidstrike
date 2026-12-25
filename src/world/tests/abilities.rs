@@ -14,7 +14,7 @@ fn boosting_right_after_a_comet_rides_it_untouchable_until_it_ends() {
         for trick in tricks {
             world.players[0].loadout.grant(*trick);
         }
-        world.players[0].charge = 1.0;
+        world.players[0].charge.level = 1.0;
         world.release_charge(0);
         for _ in 0..wait {
             world.step(DT, &PlayerInput::default());
@@ -49,7 +49,7 @@ fn a_grudge_grows_with_what_the_shield_stops_and_goes_into_one_shockwave() {
     world.enemies.clear();
     let strength = |world: &mut World| -> f32 {
         world.bullets.clear();
-        world.players[0].charge = 1.0;
+        world.players[0].charge.level = 1.0;
         world.release_charge(0);
         world.bullets[0].damage
     };
@@ -131,9 +131,9 @@ fn a_vanguard_s_tricks_refuel_charge_and_end_in_a_ring_of_shots() {
         let spot: Vec2 = world.players[0].pos + Vec2::Y * 400.0;
         add_enemy(&mut world, EnemyKind::Skitter, spot);
         world.enemies[0].health = 0.0;
-        let before: f32 = world.players[0].energy;
+        let before: f32 = world.players[0].ability.energy;
         world.step(DT, &boosting(Vec2::X));
-        assert_eq!(world.players[0].energy > before, refuels, "{trick:?}");
+        assert_eq!(world.players[0].ability.energy > before, refuels, "{trick:?}");
     }
 
     let mut world: World = taught(Ship::Vanguard, Upgrade::Broadside);
@@ -148,7 +148,7 @@ fn a_vanguard_s_tricks_refuel_charge_and_end_in_a_ring_of_shots() {
     for _ in 0..20 {
         world.step(DT, &boosting(Vec2::X));
     }
-    assert!(world.players[0].charge > 0.1);
+    assert!(world.players[0].charge.level > 0.1);
 }
 
 #[test]
@@ -159,13 +159,13 @@ fn a_bulwark_s_tricks_feed_throw_back_and_hurl() {
             world.play(0, Card::Ability(Upgrade::Absorber));
         }
         world.step(DT, &boosting(Vec2::ZERO));
-        world.players[0].energy = 0.5;
+        world.players[0].ability.energy = 0.5;
         for _ in 0..4 {
             let near: Vec2 = world.players[0].pos + Vec2::Y * 30.0;
             world.bullets.push(Bullet::hostile(near, Vec2::ZERO, 10.0));
         }
         world.step(DT, &boosting(Vec2::ZERO));
-        world.players[0].energy
+        world.players[0].ability.energy
     };
     assert!((gained(true) - gained(false) - ABSORBED * 4.0).abs() < 1e-4);
 
@@ -191,9 +191,9 @@ fn a_bulwark_s_tricks_feed_throw_back_and_hurl() {
 #[test]
 fn a_phantom_s_tricks_cool_it_down_burst_and_feed_on_kills() {
     let mut world: World = taught(Ship::Phantom, Upgrade::ColdJump);
-    world.players[0].charge_rest = 5.0;
+    world.players[0].charge.rest = 5.0;
     world.step(DT, &boosting(Vec2::X));
-    assert_eq!(world.players[0].charge_rest, 0.0);
+    assert_eq!(world.players[0].charge.rest, 0.0);
 
     let mut world: World = taught(Ship::Phantom, Upgrade::NeedleStorm);
     world.step(DT, &boosting(Vec2::X));
@@ -205,13 +205,13 @@ fn a_phantom_s_tricks_cool_it_down_burst_and_feed_on_kills() {
         for _ in 0..wait {
             world.step(DT, &PlayerInput::default());
         }
-        world.players[0].energy = 0.3;
-        world.players[0].energy_delay = 1.0;
+        world.players[0].ability.energy = 0.3;
+        world.players[0].ability.delay = 1.0;
         let spot: Vec2 = world.players[0].pos + Vec2::Y * 400.0;
         add_enemy(&mut world, EnemyKind::Skitter, spot);
         world.enemies[0].health = 0.0;
         world.step(DT, &PlayerInput::default());
-        assert_eq!(world.players[0].energy > 0.4, fed, "{wait} steps after");
+        assert_eq!(world.players[0].ability.energy > 0.4, fed, "{wait} steps after");
     }
 }
 
@@ -227,7 +227,7 @@ fn a_phantom_warps_over_rocks_but_never_into_one() {
                 ability: step % 2 == 0,
                 ..PlayerInput::default()
             };
-            world.players[0].energy = 1.0;
+            world.players[0].ability.energy = 1.0;
             world.step(DT, &input);
             assert!(!world.arena.blocked(world.players[0].pos, PLAYER_SIZE), "seed {seed}");
             assert!((world.players[0].pos - before).length() < WARP_DISTANCE + 20.0);
@@ -250,8 +250,8 @@ fn a_warp_spends_energy_dodges_and_sets_up_its_upgrades() {
     };
     world.step(DT, &jump);
     assert!(world.players[0].pos.x < start.x - WARP_DISTANCE * 0.9);
-    assert!(world.players[0].energy < 0.7);
-    assert!(world.players[0].invulnerable > 0.4 && world.players[0].ambush > 0.9);
+    assert!(world.players[0].ability.energy < 0.7);
+    assert!(world.players[0].invulnerable > 0.4 && world.players[0].warp.ambush > 0.9);
 
     for _ in 0..60 {
         world.step(DT, &PlayerInput::default());
@@ -277,7 +277,10 @@ fn abilities_are_worth_the_same_at_any_frame_rate() {
                 world.players[0].invulnerable = 1.0;
                 world.step(1.0 / rate as f32, &hold);
             }
-            (world.players[0].energy, world.enemies[0].max_health - world.enemies[0].health)
+            (
+                world.players[0].ability.energy,
+                world.enemies[0].max_health - world.enemies[0].health,
+            )
         };
 
         let (slow, fast): ((f32, f32), (f32, f32)) = (outcome(60), outcome(6000));
@@ -308,9 +311,9 @@ fn invulnerability_absorbs_repeat_hits_and_a_shield_the_first() {
     assert_eq!(world.players[0].health, world.players[0].loadout.max_health() - 10.0);
 
     world.players[0].invulnerable = 0.0;
-    world.players[0].aegis = true;
+    world.players[0].aegis.up = true;
     assert!(!world.hurt_player(0, 10.0));
-    assert!(!world.players[0].aegis);
+    assert!(!world.players[0].aegis.up);
     assert_eq!(world.players[0].health, world.players[0].loadout.max_health() - 10.0);
 }
 
@@ -323,20 +326,20 @@ fn boosting_drains_until_empty_then_recovers() {
         ..PlayerInput::default()
     };
     world.step(DT, &boosting);
-    assert!(world.players[0].boosting);
+    assert!(world.players[0].ability.active);
 
     let mut longest: u32 = 0;
-    while world.players[0].boosting {
+    while world.players[0].ability.active {
         world.step(DT, &boosting);
         longest += 1;
     }
     assert!((45..120).contains(&longest), "lasted {longest} steps");
-    assert!(world.players[0].energy < BOOST_MINIMUM);
+    assert!(world.players[0].ability.energy < BOOST_MINIMUM);
 
     for _ in 0..240 {
         world.step(DT, &PlayerInput::default());
     }
-    assert_eq!(world.players[0].energy, 1.0);
+    assert_eq!(world.players[0].ability.energy, 1.0);
 }
 
 #[test]
