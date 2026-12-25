@@ -52,6 +52,12 @@ fn vec(p: Point) -> Vec2 {
     Vec2::new(p[0], p[1])
 }
 
+/// The vector a crew member sent, unless it is infinite, NaN or too long for its
+/// length to be a number, any of which would spread to whatever it touches.
+fn sound(p: Point) -> Option<Vec2> {
+    Some(vec(p)).filter(|v: &Vec2| v.length().is_finite())
+}
+
 /// What a crew member sends the host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ToHost {
@@ -152,11 +158,12 @@ impl InputState {
         }
     }
 
-    /// The input for a step, given how many swaps were seen before it.
+    /// The input for a step, given how many swaps were seen before it. A
+    /// direction or an aim that is not `sound` is left out.
     pub fn input(&self, seen: u8) -> PlayerInput {
         PlayerInput {
-            direction: vec(self.direction),
-            aim:       self.aim.map(vec),
+            direction: sound(self.direction).unwrap_or_default(),
+            aim:       self.aim.and_then(sound),
             shoot:     self.shoot,
             charge:    self.charge,
             ability:   self.ability,
@@ -984,6 +991,64 @@ mod tests {
         let state: InputState = unpack(&pack(&InputState::new(&ask, 3))).unwrap();
         assert!(state.input(2).swap);
         assert!(!state.input(3).swap);
+    }
+
+    const UNSOUND: [f32; 4] = [f32::INFINITY, f32::NEG_INFINITY, f32::NAN, f32::MAX];
+
+    #[test]
+    fn a_direction_or_an_aim_that_is_not_sound_is_left_out() {
+        for bad in UNSOUND {
+            for point in [[bad, 0.0], [0.0, bad], [bad, bad]] {
+                let state: InputState = InputState {
+                    direction: point,
+                    aim: Some(point),
+                    shoot: true,
+                    ..InputState::default()
+                };
+                let input: PlayerInput = unpack::<InputState>(&pack(&state)).unwrap().input(0);
+                assert_eq!((input.direction, input.aim, input.shoot), (Vec2::ZERO, None, true), "{point:?}");
+            }
+        }
+        let state: InputState = InputState {
+            direction: [-1.0, 0.5],
+            aim: Some([-300.0, 4000.0]),
+            ..InputState::default()
+        };
+        let input: PlayerInput = state.input(0);
+        assert_eq!(
+            (input.direction, input.aim),
+            (Vec2::new(-1.0, 0.5), Some(Vec2::new(-300.0, 4000.0)))
+        );
+    }
+
+    #[test]
+    fn no_input_from_the_crew_takes_a_ship_out_of_the_numbers() {
+        let finite = |v: Vec2| -> bool { v.x.is_finite() && v.y.is_finite() };
+        for ship in Ship::ALL {
+            for bad in UNSOUND {
+                let mut world: World = World::crew(9, &[Ship::Vanguard, ship], 1);
+                for step in 0..120 {
+                    let state: InputState = InputState {
+                        direction: [bad, 0.0],
+                        aim:       Some([0.0, bad]),
+                        shoot:     true,
+                        charge:    step % 60 < 40,
+                        ability:   step % 30 < 15,
+                        swaps:     0,
+                    };
+                    world.step_crew(DT, &[PlayerInput::default(), state.input(0)]);
+                    let player: &crate::world::Player = &world.players[1];
+                    assert!(
+                        finite(player.pos)
+                            && finite(player.vel)
+                            && player.facing.is_finite()
+                            && player.sight.is_finite(),
+                        "{ship:?}, {bad}"
+                    );
+                    assert!(world.bullets.iter().all(|b: &Bullet| finite(b.pos)), "{ship:?}, {bad}");
+                }
+            }
+        }
     }
 
     #[test]
