@@ -116,6 +116,8 @@ cargo run --config 'patch."https://github.com/Redixel-Team/Redixel".redixel.path
 
 This rewrites `Cargo.lock`, so restore it with `git checkout Cargo.lock` before committing.
 
+To throw broken network messages at the game, run `cargo +nightly fuzz run -s none to_host`, or `to_crew`, with [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz); `fuzz/` pins the engine too, so change its tag along with the game's and copy `Cargo.lock` over `fuzz/Cargo.lock`.
+
 Pushing a `v*` tag builds the game for Windows, macOS, Linux and Android and attaches it to a release, with that version's section of [CHANGELOG.md](CHANGELOG.md) as its notes.
 The release fails before building anything unless the tag is the version in `Cargo.toml` and that section exists.
 A pull request that changes `src/` or `assets/` has to change `CHANGELOG.md` too, or carry the `skip-changelog` label.
