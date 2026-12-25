@@ -124,14 +124,14 @@ pub fn draw_world(
     for pickup in &world.pickups {
         draw_pickup(world, canvas, art, pickup);
     }
-    if let Some(beacon) = &world.beacon {
+    if let Some(beacon) = &world.objective.beacon {
         draw_beacon(canvas, art, beacon, world.time);
     }
 
-    if let Some(hole) = world.hole {
+    if let Some(hole) = world.perils.hole {
         draw_hole(canvas, art, hole, (world.time, clocks));
     }
-    for mine in &world.mines {
+    for mine in &world.perils.mines {
         let lit: bool = (clocks.at(*mine, world.time) * 1.5 + mine.x * 0.013).fract() < 0.4;
         canvas.image(art.mine(lit), *mine, 1.0, Color::WHITE);
     }
@@ -155,7 +155,7 @@ pub fn draw_world(
     for husk in &world.husks {
         draw_enemy(world, canvas, art, (husk, clocks));
     }
-    for cloud in &world.clouds {
+    for cloud in &world.fallout.clouds {
         draw_cloud(
             canvas,
             cloud,
@@ -163,7 +163,7 @@ pub fn draw_world(
             1.0,
         );
     }
-    for shell in &world.shells {
+    for shell in &world.fallout.shells {
         draw_shell(canvas, shell);
     }
     for pilot in (0..world.players.len()).filter(|&i: &usize| world.players[i].alive()) {
@@ -205,7 +205,7 @@ pub fn draw_world(
         );
     }
     world.fx.draw_matter(canvas);
-    for cloud in &world.clouds {
+    for cloud in &world.fallout.clouds {
         draw_cloud(
             canvas,
             cloud,

@@ -10,7 +10,7 @@ impl World {
             return;
         }
         self.step_hole(dt);
-        if self.ruled_by(Rule::Mines) || !self.mines.is_empty() {
+        if self.ruled_by(Rule::Mines) || !self.perils.mines.is_empty() {
             self.step_mines(dt);
         }
         if self.ruled_by(Rule::Storm) {
@@ -22,7 +22,7 @@ impl World {
     /// black hole, and grinds down whatever gets there. An enemy pulled through a wall
     /// would be pinned to it for good.
     fn step_hole(&mut self, dt: f32) {
-        let Some(hole) = self.hole else { return };
+        let Some(hole) = self.perils.hole else { return };
         let pull = |pos: Vec2| -> Vec2 {
             let gap: Vec2 = hole - pos;
             let near: f32 = (1.0 - gap.length() / HOLE_REACH).max(0.0);
@@ -74,17 +74,23 @@ impl World {
             .ships()
             .iter()
             .all(|s: &Vec2| (*s - spot).length() >= SPAWN_MIN_DISTANCE);
-        if clear && self.mines.iter().all(|m: &Vec2| (*m - spot).length() > 2.0 * CELL) {
-            self.mines.push(spot);
+        if clear
+            && self
+                .perils
+                .mines
+                .iter()
+                .all(|m: &Vec2| (*m - spot).length() > 2.0 * CELL)
+        {
+            self.perils.mines.push(spot);
         }
     }
 
     /// Sets off the mines something runs into, and lays others in their place.
     fn step_mines(&mut self, dt: f32) {
-        self.mine_timer -= dt;
-        if self.mine_timer <= 0.0 && self.ruled_by(Rule::Mines) {
-            self.mine_timer = MINE_INTERVAL;
-            if self.mines.len() < MINES {
+        self.perils.mine_timer -= dt;
+        if self.perils.mine_timer <= 0.0 && self.ruled_by(Rule::Mines) {
+            self.perils.mine_timer = MINE_INTERVAL;
+            if self.perils.mines.len() < MINES {
                 self.lay_mine();
             }
         }
@@ -103,7 +109,7 @@ impl World {
                 .iter()
                 .any(|s: &Vec2| squares_overlap(*s, PLAYER_SIZE, *mine, MINE_SIZE))
         };
-        let spent: Vec<Vec2> = self.mines.extract_if(.., touched).collect();
+        let spent: Vec<Vec2> = self.perils.mines.extract_if(.., touched).collect();
         for mine in spent {
             self.set_off(mine);
         }
@@ -125,12 +131,12 @@ impl World {
 
     /// Calls lightning down, half of it where the ship is headed.
     fn step_storm(&mut self, dt: f32) {
-        self.storm_timer -= dt;
-        if self.storm_timer > 0.0 {
+        self.perils.storm_timer -= dt;
+        if self.perils.storm_timer > 0.0 {
             return;
         }
 
-        self.storm_timer = STORM_INTERVAL;
+        self.perils.storm_timer = STORM_INTERVAL;
         let Some(ship) = self.random_ship() else { return };
         let jitter: Vec2 = Vec2::new(self.rng.signed(), self.rng.signed()) * 60.0;
         let away: Vec2 = from_angle(self.rng.unit() * TAU) * (150.0 + 350.0 * self.rng.unit());
@@ -215,14 +221,14 @@ impl World {
     }
 
     pub(super) fn step_pickups(&mut self, dt: f32) {
-        self.weapon_timer -= dt;
+        self.arrivals.weapon_timer -= dt;
         let lying: bool = self
             .pickups
             .iter()
             .any(|p: &Pickup| matches!(p.kind, PickupKind::Weapon(_)));
-        let due: bool = self.weapon_timer <= 0.0;
+        let due: bool = self.arrivals.weapon_timer <= 0.0;
         if due {
-            self.weapon_timer = WEAPON_PICKUP_INTERVAL;
+            self.arrivals.weapon_timer = WEAPON_PICKUP_INTERVAL;
         }
         if due && !lying {
             let weapon: WeaponType = self.pick_weapon();

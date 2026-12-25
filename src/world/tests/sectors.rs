@@ -79,10 +79,10 @@ fn a_voyage_goes_through_sectors_without_end_or_victory() {
             .iter()
             .all(|s: &Sector| s.stopover && s.stop.is_some_and(|t: Stop| t != Stop::Workshop))
     );
-    known.crossing = Some(false);
+    known.crossroads.crossing = Some(false);
     assert!(!known.at_crossroads());
     known.start_wave(6);
-    assert!(known.crossing.is_none());
+    assert!(known.crossroads.crossing.is_none());
 }
 
 #[test]
@@ -130,10 +130,10 @@ fn stops_charge_and_pay_what_they_say() {
     let quirk: Quirk = world.players[0].quirk.unwrap();
     assert!(quirk.perk == Perk::Seeking && quirk.flaw != Flaw::Rate);
 
-    world.risky = true;
+    world.crossroads.risky = true;
     world.start_wave(2);
-    assert!(world.risk_wave && !world.risky);
-    assert!(world.queue.iter().any(|k: &EnemyKind| k.is_boss()));
+    assert!(world.risk_wave && !world.crossroads.risky);
+    assert!(world.arrivals.queue.iter().any(|k: &EnemyKind| k.is_boss()));
     assert!(world.earns_cards());
     let cards: Vec<Card> = world.deal(0);
     assert!(cards.iter().any(|c: &Card| c.tier() == Tier::Void) || cards.is_empty());
@@ -143,7 +143,7 @@ fn stops_charge_and_pay_what_they_say() {
 fn a_black_hole_pulls_all_but_bosses_yet_every_ship_outruns_it() {
     let mut world: World = world_under(Rule::BlackHole, &[]);
     let hole: Vec2 = center() + Vec2::X * 300.0;
-    world.hole = Some(hole);
+    world.perils.hole = Some(hole);
     add_enemy(&mut world, EnemyKind::Pylon, center() + Vec2::Y * 200.0);
     let pylon: Vec2 = world.enemies[0].pos;
     world.step(DT, &PlayerInput::default());
@@ -165,7 +165,7 @@ fn a_black_hole_pulls_all_but_bosses_yet_every_ship_outruns_it() {
                 voyage.sector.rules = vec![Rule::BlackHole];
             }
             far.start_wave(2);
-            let hole: Vec2 = far.hole.unwrap();
+            let hole: Vec2 = far.perils.hole.unwrap();
             assert!((hole - center()).length() >= HOLE_AWAY.0);
         }
     }
@@ -189,7 +189,7 @@ fn a_black_hole_pins_nothing_to_a_wall_or_a_corner() {
             continue;
         }
         world.flow = FlowField::new(&world.arena, world.players[0].pos);
-        world.hole = Some(hole);
+        world.perils.hole = Some(hole);
         add_enemy(&mut world, EnemyKind::Behemoth, start);
         for _ in 0..600 {
             world.players[0].pos = center();
@@ -205,18 +205,18 @@ fn a_black_hole_pins_nothing_to_a_wall_or_a_corner() {
 fn mines_blow_up_when_shot_or_touched_and_set_each_other_off() {
     let spot: Vec2 = center() + Vec2::X * 400.0;
     let mut world: World = world_under(Rule::Mines, &[]);
-    world.mines = vec![spot, spot + Vec2::X * 90.0, spot + Vec2::X * 600.0];
+    world.perils.mines = vec![spot, spot + Vec2::X * 90.0, spot + Vec2::X * 600.0];
     add_enemy(&mut world, EnemyKind::Behemoth, spot + Vec2::Y * 60.0);
     let health: f32 = world.enemies[0].health;
     world.bullets.push(Bullet::hostile(spot, Vec2::X, 5.0));
     world.step(DT, &PlayerInput::default());
-    assert_eq!(world.mines.len(), 1);
+    assert_eq!(world.perils.mines.len(), 1);
     assert!(world.enemies[0].health < health && world.bullets.is_empty());
 
-    world.mines[0] = world.players[0].pos;
+    world.perils.mines[0] = world.players[0].pos;
     let health: f32 = world.players[0].health;
     world.step(DT, &PlayerInput::default());
-    assert!(world.mines.is_empty() && world.players[0].health < health);
+    assert!(world.perils.mines.is_empty() && world.players[0].health < health);
 }
 
 #[test]
@@ -268,7 +268,7 @@ fn a_swarm_is_bigger_and_weaker() {
         world.start_wave(7);
         world.spawn(EnemyKind::Amoeba, center() + Vec2::X * 300.0);
     }
-    assert!(swarm.queue.len() as f32 > usual.queue.len() as f32 * 1.5);
+    assert!(swarm.arrivals.queue.len() as f32 > usual.arrivals.queue.len() as f32 * 1.5);
     assert!(swarm.max_alive() > usual.max_alive());
     assert_eq!(swarm.enemies[0].max_health, usual.enemies[0].max_health / 2.0);
 }
@@ -277,7 +277,7 @@ fn a_swarm_is_bigger_and_weaker() {
 fn weapons_found_beyond_known_space_are_unlike_others() {
     let found = |mut world: World| -> World {
         world.demo = true;
-        world.weapon_timer = 0.0;
+        world.arrivals.weapon_timer = 0.0;
         world.step(DT, &PlayerInput::default());
         world
     };
@@ -365,7 +365,7 @@ fn a_boss_pays_a_relic_about_half_the_time_and_then_no_altar_is_offered() {
         assert!(ways.iter().all(|s: &Sector| s.stop != Some(Stop::Altar)));
     }
     world.start_wave(6);
-    assert!(!world.boss_relic);
+    assert!(!world.crossroads.boss_relic);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use super::*;
 fn weapons_turn_up_late_one_at_a_time_and_never_carry_over() {
     let mut world: World = empty_world();
     world.start_wave(2);
-    world.queue.clear();
+    world.arrivals.queue.clear();
     let weapons = |world: &World| -> usize {
         world
             .pickups

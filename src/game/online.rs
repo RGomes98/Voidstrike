@@ -489,7 +489,7 @@ impl Voidstrike {
             let cards: Vec<crate::run::deck::Card> = self.world.deal(seat);
             if let Some(Link::Host(host)) = &mut self.link {
                 host.seats[seat].hand = cards.clone();
-                let relics: bool = self.world.relic_due;
+                let relics: bool = self.world.crossroads.relic_due;
                 host.send(ctx.network(), seat, &ToCrew::Deal { cards, relics });
             }
         }
@@ -633,7 +633,7 @@ impl Voidstrike {
             ToCrew::Stop(_) => phase,
             ToCrew::Shop(wares) => Phase::shop(wares),
             ToCrew::Deal { cards, relics } => {
-                self.world.relic_due = relics;
+                self.world.crossroads.relic_due = relics;
                 self.sound(ctx, Sfx::Deal, 0.6);
                 Phase::Cards {
                     menu:  Menu::new(0.0),
@@ -699,7 +699,7 @@ impl Voidstrike {
         {
             if matches!(stage, Stage::Ended { .. }) {
                 let stats: Vec<Stats> = self.world.players.iter().map(|p: &Player| p.stats.clone()).collect();
-                let best_combo: u32 = self.world.best_combo;
+                let best_combo: u32 = self.world.streak.best;
                 self.tell(ctx, &ToCrew::Stats { stats, best_combo });
             }
             self.tell(ctx, &ToCrew::Stage(stage));

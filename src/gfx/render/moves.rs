@@ -26,7 +26,7 @@ pub(super) fn draw_cataclysm(world: &World, canvas: &mut Canvas, view: Camera2d,
         );
     }
     let charge: f32 = charge.unwrap_or(1.0);
-    for zone in &world.zones {
+    for zone in &world.fallout.zones {
         let hold: f32 = shielding(world, *zone);
         canvas.disc(*zone, ZONE_RADIUS, Color::rgba(0.15, 0.9, 0.45, 0.22 + 0.3 * hold));
         canvas.ring(*zone, ZONE_RADIUS, opaque(GREEN).with_alpha(0.9));
@@ -77,7 +77,7 @@ pub(super) fn draw_jets(
 /// map, a few close behind one another.
 pub(super) fn draw_sweeps(world: &World, canvas: &mut Canvas, art: &Art, (view, visible): (Camera2d, Vec2)) {
     let seen: f32 = visible.length() / 2.0 + CREST_STEP;
-    for &(from, front) in &world.sweeps {
+    for &(from, front) in &world.fallout.sweeps {
         for (layer, (back, color)) in SWEEP_LAYERS.into_iter().enumerate() {
             let radius: f32 = (front - back).max(1.0);
             let crests: usize = ((TAU * radius / CREST_STEP).ceil() as usize).max(6);
@@ -85,7 +85,11 @@ pub(super) fn draw_sweeps(world: &World, canvas: &mut Canvas, art: &Art, (view, 
             for k in 0..crests {
                 let angle: f32 = k as f32 / crests as f32 * TAU;
                 let pos: Vec2 = from + from_angle(angle) * radius;
-                let sheltered: bool = world.zones.iter().any(|z: &Vec2| (*z - pos).length() < ZONE_RADIUS);
+                let sheltered: bool = world
+                    .fallout
+                    .zones
+                    .iter()
+                    .any(|z: &Vec2| (*z - pos).length() < ZONE_RADIUS);
                 if sheltered || (pos - view.position).length() > seen {
                     continue;
                 }
@@ -99,6 +103,7 @@ pub(super) fn draw_sweeps(world: &World, canvas: &mut Canvas, art: &Art, (view, 
 /// sweeping past it, from 0 to 1.
 fn shielding(world: &World, zone: Vec2) -> f32 {
     world
+        .fallout
         .sweeps
         .iter()
         .map(|&(from, front): &(Vec2, f32)| {
@@ -116,6 +121,7 @@ fn shielding(world: &World, zone: Vec2) -> f32 {
 /// thinning with the smog.
 pub(super) fn smothered(world: &World, ship: Vec2) -> f32 {
     world
+        .fallout
         .clouds
         .iter()
         .map(|cloud: &Cloud| {

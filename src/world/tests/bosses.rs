@@ -53,7 +53,8 @@ fn every_move_warns_lands_and_ends() {
             world.step(DT, &PlayerInput::default());
             let hostile: usize = world.bullets.iter().filter(|b: &&Bullet| !b.friendly).count();
             let called: usize = world.enemies.len() - 1;
-            let laid: usize = world.hazards.len() + world.clouds.len() + world.zones.len() + world.mines.len();
+            let laid: usize =
+                world.hazards.len() + world.fallout.clouds.len() + world.fallout.zones.len() + world.perils.mines.len();
             most = most.max(hostile + laid + called);
             match world.enemies[0].cast {
                 Some(cast) if cast.attack == attack => warned = true,
@@ -78,22 +79,22 @@ fn a_wall_of_fire_burns_a_ship_only_as_it_goes_over_it_and_never_in_a_dome() {
         world.enemies[0].pos = Vec2::splat(CELL);
         let ship: Vec2 = world.players[0].pos;
         if sheltered {
-            world.zones.push(ship);
+            world.fallout.zones.push(ship);
         }
-        world.sweeps.push((ship + Vec2::X * 600.0, 0.0));
+        world.fallout.sweeps.push((ship + Vec2::X * 600.0, 0.0));
         let mut burnt_at: Option<f32> = None;
         for _ in 0..(2.0 / DT) as usize {
             world.players[0].pos = ship;
             world.step(DT, &PlayerInput::default());
             if burnt_at.is_none() && world.players[0].stats.taken > 0.0 {
-                burnt_at = world.sweeps.first().map(|&(_, reach): &(Vec2, f32)| reach);
+                burnt_at = world.fallout.sweeps.first().map(|&(_, reach): &(Vec2, f32)| reach);
             }
         }
         match burnt_at {
             Some(reach) => assert!(!sheltered && (600.0..700.0).contains(&reach), "{reach}"),
             None => assert!(sheltered, "the fire went by"),
         }
-        assert!(world.sweeps.is_empty() || world.sweeps[0].1 > 600.0);
+        assert!(world.fallout.sweeps.is_empty() || world.fallout.sweeps[0].1 > 600.0);
     }
 }
 
@@ -389,6 +390,7 @@ fn bosses_beyond_known_space_are_any_of_them_from_the_first_sector_on() {
         let mut world: World = World::beyond(seed, Ship::Vanguard);
         world.start_wave(BOSS_EVERY);
         let boss: EnemyKind = world
+            .arrivals
             .queue
             .iter()
             .copied()
@@ -411,8 +413,8 @@ fn poison_canisters_land_on_a_ship_and_ahead_of_it_and_turn_to_gas_there() {
         world.players[0].health = world.players[0].loadout.max_health();
         world.step(DT, &PlayerInput::default());
         if aimed.is_empty() {
-            aimed = world.shells.iter().map(|s: &Shell| s.to).collect();
-        } else if world.shells.is_empty() {
+            aimed = world.fallout.shells.iter().map(|s: &Shell| s.to).collect();
+        } else if world.fallout.shells.is_empty() {
             break;
         }
     }
@@ -420,7 +422,7 @@ fn poison_canisters_land_on_a_ship_and_ahead_of_it_and_turn_to_gas_there() {
     let ship: Vec2 = world.players[0].pos;
     assert!(aimed.iter().any(|to: &Vec2| (*to - ship).length() < CLOUD_RADIUS));
     for to in &aimed {
-        assert!(world.clouds.iter().any(|c: &Cloud| c.pos == *to), "no gas at {to:?}");
+        assert!(world.fallout.clouds.iter().any(|c: &Cloud| c.pos == *to), "no gas at {to:?}");
     }
 }
 
@@ -429,7 +431,7 @@ fn smog_hurts_those_in_it_and_no_one_else() {
     let mut world: World = crew_of_two();
     world.players[0].invulnerable = 0.0;
     world.players[1].invulnerable = 0.0;
-    world.clouds.push(Cloud {
+    world.fallout.clouds.push(Cloud {
         pos:    world.players[0].pos,
         radius: CLOUD_RADIUS,
         life:   CLOUD_LIFE,
@@ -460,8 +462,8 @@ fn a_pull_draws_ships_in_and_a_cataclysm_sends_fire_out_past_its_safe_spots() {
             break;
         }
     }
-    assert_eq!(world.sweeps.len(), 1, "no wall of fire went out");
-    assert!(!world.zones.is_empty(), "the safe spots went before the fire did");
+    assert_eq!(world.fallout.sweeps.len(), 1, "no wall of fire went out");
+    assert!(!world.fallout.zones.is_empty(), "the safe spots went before the fire did");
 }
 
 #[test]
@@ -505,7 +507,13 @@ fn bosses_beyond_the_campaign_guard_themselves_another_boss_s_way() {
         } else {
             BOSS_EVERY * (1 + seed as u32 % 9)
         });
-        let kind: EnemyKind = world.queue.iter().copied().find(|k: &EnemyKind| k.is_boss()).unwrap();
+        let kind: EnemyKind = world
+            .arrivals
+            .queue
+            .iter()
+            .copied()
+            .find(|k: &EnemyKind| k.is_boss())
+            .unwrap();
         world.spawn(kind, center() + Vec2::X * 400.0);
         let boss: &Enemy = world.enemies.iter().find(|e: &&Enemy| e.kind.is_boss()).unwrap();
 

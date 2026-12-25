@@ -366,19 +366,19 @@ fn gather(world: &World, dark: bool, lamps: &mut Vec<Lamp>) {
         };
         put(hazard.pos, color, (hazard.radius * 1.4, LIT, 0.02));
     }
-    for mine in &world.mines {
+    for mine in &world.perils.mines {
         put(*mine, RED, (60.0, LIT, 0.02));
     }
-    for zone in &world.zones {
+    for zone in &world.fallout.zones {
         put(*zone, GREEN, (ZONE_RADIUS * 1.5, LIT, 0.02));
     }
-    for cloud in &world.clouds {
+    for cloud in &world.fallout.clouds {
         put(cloud.pos, SMOG, (CLOUD_RADIUS * 1.2, LIT, 0.01));
     }
-    for shell in &world.shells {
+    for shell in &world.fallout.shells {
         put(shell.to, SMOG, (90.0, LIT, 0.01));
     }
-    for &(from, front) in &world.sweeps {
+    for &(from, front) in &world.fallout.sweeps {
         let count: usize = (TAU * front / LINE_STEP).ceil() as usize;
         for i in 0..count {
             let dir: Vec2 = from_angle(TAU * i as f32 / count as f32);
@@ -398,10 +398,10 @@ fn gather(world: &World, dark: bool, lamps: &mut Vec<Lamp>) {
     for device in &world.devices {
         put_device(device, world.ship_color(device.owner), &mut put);
     }
-    if let Some(beacon) = &world.beacon {
+    if let Some(beacon) = &world.objective.beacon {
         put(beacon.pos, GOLD, (220.0, LIT, 0.02));
     }
-    if let Some(hole) = world.hole {
+    if let Some(hole) = world.perils.hole {
         put(hole, PURPLE, (320.0, 0.6, 0.02));
     }
 }

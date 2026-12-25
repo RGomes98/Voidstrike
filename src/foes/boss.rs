@@ -337,6 +337,18 @@ impl Shell {
     }
 }
 
+/// What the moves of bosses leave around: `clouds` of smog that hurt, the `zones`
+/// safe from a cataclysm, the walls of fire it `sweeps` the map with, where from and
+/// how far they reached, and the `shells` of poison on their way, each a cloud once it
+/// lands.
+#[derive(Default)]
+pub struct Fallout {
+    pub clouds: Vec<Cloud>,
+    pub zones:  Vec<Vec2>,
+    pub sweeps: Vec<(Vec2, f32)>,
+    pub shells: Vec<Shell>,
+}
+
 /// How long a canister of poison flies, and how high it goes.
 pub const SHELL_FLIGHT: f32 = 1.1;
 pub const SHELL_ARC: f32 = 260.0;

@@ -514,6 +514,7 @@ impl World {
             self.cue(Cue::Blocked);
         }
         let pressing: f32 = self
+            .fallout
             .clouds
             .iter()
             .map(|c: &Cloud| {

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     common::Rgb,
     foes::{
-        boss::{Cast, Cloud, SHELL_FLIGHT, Shell},
+        boss::{Cast, Cloud, Fallout, SHELL_FLIGHT, Shell},
         enemy::{Enemy, Mode},
         kind::{EnemyKind, Guard},
     },
@@ -29,7 +29,8 @@ use crate::{
         weapon::{Bullet, WeaponType},
     },
     world::{
-        Asteroid, Beacon, Cue, Decoy, Hazard, Pickup, PickupKind, Player, PlayerInput, Portal, Revival, Stats, World,
+        Arrivals, Asteroid, Beacon, Crossroads, Cue, Decoy, Hazard, Objective, Perils, Pickup, PickupKind, Player,
+        PlayerInput, Portal, Revival, Stats, Streak, World,
         pace::{Late, Paces},
     },
 };
@@ -1279,22 +1280,35 @@ impl World {
             time,
             wave_time,
             score,
-            combo,
-            combo_timer,
             clear_timer,
-            hole,
+            streak:
+                Streak {
+                    kills: combo,
+                    timer: combo_timer,
+                    // Sent as the run ends: `ToCrew::Stats`.
+                    best: _,
+                },
+            perils:
+                Perils {
+                    hole,
+                    ref mines,
+                    // What the host runs the fight by: the crew sees and hears what comes of it.
+                    mine_timer: _,
+                    storm_timer: _,
+                },
+            fallout:
+                Fallout {
+                    ref clouds,
+                    ref zones,
+                    ref sweeps,
+                    ref shells,
+                },
+            objective: Objective { ref beacon, hunt_timer },
             guard,
-            ref mines,
             ref players,
             ref enemies,
             ref husks,
-            ref clouds,
-            ref zones,
-            ref sweeps,
-            ref shells,
             ref revivals,
-            ref beacon,
-            hunt_timer,
             ref embers,
             ref bullets,
             ref pickups,
@@ -1317,8 +1331,6 @@ impl World {
             // Sent apart, for none to be lost: `ToCrew::Events`.
             fx: _,
             cues: _,
-            // Sent as the run ends: `ToCrew::Stats`.
-            best_combo: _,
             // What the host runs the fight by: the crew sees and hears what comes of it.
             blasts: _,
             echoes: _,
@@ -1329,18 +1341,22 @@ impl World {
             combos: _,
             freeze: _,
             flow: _,
-            queue: _,
-            spawn_timer: _,
-            asteroid_timer: _,
-            weapon_timer: _,
-            mine_timer: _,
-            storm_timer: _,
+            arrivals:
+                Arrivals {
+                    queue: _,
+                    spawn_timer: _,
+                    asteroid_timer: _,
+                    weapon_timer: _,
+                },
             next_id: _,
             // What the host settles between waves, telling the crew with the cards and the ways out.
-            crossing: _,
-            risky: _,
-            relic_due: _,
-            boss_relic: _,
+            crossroads:
+                Crossroads {
+                    crossing: _,
+                    risky: _,
+                    relic_due: _,
+                    boss_relic: _,
+                },
             // Each copy of the run has its own, for its own effects or for playing itself.
             rng: _,
             trail_timer: _,
@@ -1540,12 +1556,12 @@ impl World {
         self.time = time;
         self.wave_time = wave_time;
         self.score = score;
-        self.combo = combo;
-        self.combo_timer = combo_timer;
+        self.streak.kills = combo;
+        self.streak.timer = combo_timer;
         self.clear_timer = clear_timer;
-        self.hole = hole.map(vec);
+        self.perils.hole = hole.map(vec);
         self.guard = guard;
-        self.mines = mines.iter().copied().map(vec).collect();
+        self.perils.mines = mines.iter().copied().map(vec).collect();
 
         for (player, ship) in self.players.iter_mut().zip(ships) {
             show_ship(player, ship);
@@ -1557,7 +1573,7 @@ impl World {
             let enemy: Enemy = restore(state, &mut old, wave, &mut self.rng);
             self.enemies.push(enemy);
         }
-        self.clouds = clouds
+        self.fallout.clouds = clouds
             .iter()
             .map(|&(pos, radius, life, anchor): &(Point, f32, f32, u32)| Cloud {
                 pos: vec(pos),
@@ -1566,9 +1582,9 @@ impl World {
                 anchor,
             })
             .collect();
-        self.zones = zones.iter().copied().map(vec).collect();
-        self.sweeps = sweeps.iter().map(|&(p, r): &(Point, f32)| (vec(p), r)).collect();
-        self.shells = shells
+        self.fallout.zones = zones.iter().copied().map(vec).collect();
+        self.fallout.sweeps = sweeps.iter().map(|&(p, r): &(Point, f32)| (vec(p), r)).collect();
+        self.fallout.shells = shells
             .iter()
             .map(|&(from, to, left): &(Point, Point, f32)| Shell {
                 from: vec(from),
@@ -1577,12 +1593,12 @@ impl World {
                 flight: SHELL_FLIGHT,
             })
             .collect();
-        self.beacon = beacon.map(|(pos, health, max): (Point, f32, f32)| Beacon {
+        self.objective.beacon = beacon.map(|(pos, health, max): (Point, f32, f32)| Beacon {
             pos: vec(pos),
             health,
             max,
         });
-        self.hunt_timer = hunt_timer;
+        self.objective.hunt_timer = hunt_timer;
         self.embers = embers
             .iter()
             .map(|&(pos, life): &(Point, f32)| (vec(pos), life, 0))
@@ -1697,22 +1713,38 @@ impl World {
             time: _,
             wave_time: _,
             score: _,
-            combo: _,
-            combo_timer: _,
             clear_timer: _,
-            hole: _,
+            streak:
+                Streak {
+                    kills: _,
+                    timer: _,
+                    // Not sent with the rest: see `snapshot`.
+                    best: _,
+                },
+            perils:
+                Perils {
+                    hole: _,
+                    mines: _,
+                    // Not sent with the rest: see `snapshot`.
+                    mine_timer: _,
+                    storm_timer: _,
+                },
+            fallout:
+                Fallout {
+                    clouds: _,
+                    zones: _,
+                    sweeps: _,
+                    shells: _,
+                },
+            objective: Objective {
+                beacon: _,
+                hunt_timer: _,
+            },
             guard: _,
-            mines: _,
             players: _,
             enemies: _,
             husks: _,
-            clouds: _,
-            zones: _,
-            sweeps: _,
-            shells: _,
             revivals: _,
-            beacon: _,
-            hunt_timer: _,
             embers: _,
             bullets: _,
             pickups: _,
@@ -1734,7 +1766,6 @@ impl World {
             risk_wave: _,
             fx: _,
             cues: _,
-            best_combo: _,
             blasts: _,
             echoes: _,
             caught: _,
@@ -1744,17 +1775,21 @@ impl World {
             combos: _,
             freeze: _,
             flow: _,
-            queue: _,
-            spawn_timer: _,
-            asteroid_timer: _,
-            weapon_timer: _,
-            mine_timer: _,
-            storm_timer: _,
+            arrivals:
+                Arrivals {
+                    queue: _,
+                    spawn_timer: _,
+                    asteroid_timer: _,
+                    weapon_timer: _,
+                },
+            crossroads:
+                Crossroads {
+                    crossing: _,
+                    risky: _,
+                    relic_due: _,
+                    boss_relic: _,
+                },
             next_id: _,
-            crossing: _,
-            risky: _,
-            relic_due: _,
-            boss_relic: _,
             rng: _,
             trail_timer: _,
             demo: _,
@@ -1833,7 +1868,7 @@ impl World {
         self.wings.clear();
         self.devices.clear();
         self.late.clear();
-        self.mines.clear();
+        self.perils.mines.clear();
         self.rivets.clear();
         self.lashes.clear();
     }
@@ -1846,7 +1881,7 @@ impl World {
             stats.rescued.retain(|ship: &u8| usize::from(*ship) < crew);
             player.stats = stats;
         }
-        self.best_combo = best_combo;
+        self.streak.best = best_combo;
     }
 }
 
@@ -2146,7 +2181,7 @@ mod tests {
         };
         replica.tally(vec![stats; 3], 7);
         assert_eq!(replica.players[0].stats.rescued, [1]);
-        assert_eq!(replica.best_combo, 7);
+        assert_eq!(replica.streak.best, 7);
     }
 
     #[test]
@@ -2251,7 +2286,7 @@ mod tests {
         assert!(stats.iter().any(|s: &Stats| s.dealt() > 0.0));
         let message: ToCrew = ToCrew::Stats {
             stats:      stats.clone(),
-            best_combo: host.best_combo,
+            best_combo: host.streak.best,
         };
         let Some(ToCrew::Stats {
             stats: sent,
@@ -2260,7 +2295,7 @@ mod tests {
         else {
             panic!("the stats did not cross");
         };
-        assert_eq!((sent, best_combo), (stats, host.best_combo));
+        assert_eq!((sent, best_combo), (stats, host.streak.best));
     }
 
     #[test]

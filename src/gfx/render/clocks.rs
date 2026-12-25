@@ -46,6 +46,7 @@ impl Clocks {
             .collect();
         keys.extend(
             world
+                .fallout
                 .clouds
                 .iter()
                 .map(|c: &Cloud| (Self::cloud(c), paces.at_big(c.pos))),
@@ -54,8 +55,8 @@ impl Clocks {
             .asteroids
             .iter()
             .map(|a: &Asteroid| a.pos)
-            .chain(world.mines.iter().copied())
-            .chain(world.hole);
+            .chain(world.perils.mines.iter().copied())
+            .chain(world.perils.hole);
         keys.extend(spots.map(|pos: Vec2| (Key::spot(pos), paces.at(pos))));
         self.own = keys
             .into_iter()
@@ -146,7 +147,7 @@ impl Clocks {
 
     /// Moves every speck a black hole draws in on by `dt`.
     fn step_specks(&mut self, world: &World, paces: &Paces, dt: f32) {
-        let Some(hole) = world.hole else {
+        let Some(hole) = world.perils.hole else {
             self.specks.clear();
             return;
         };

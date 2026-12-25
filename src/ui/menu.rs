@@ -656,7 +656,7 @@ pub fn draw_stats(canvas: &mut Canvas, world: &World, age: f32) {
     let light: Color = DIM.lerp(Color::WHITE, 0.6).with_alpha(shown);
     let minutes: u32 = (world.time / 60.0) as u32;
     let seconds: u32 = world.time as u32 % 60;
-    let summary: String = format!("TIME {minutes}:{seconds:02}   BEST COMBO X{}", world.best_combo);
+    let summary: String = format!("TIME {minutes}:{seconds:02}   BEST COMBO X{}", world.streak.best);
     canvas.text_centered(&summary, MID, STATS_TOP, Style::Fine, light);
 
     let pilots: Vec<usize> = (0..world.players.len())

@@ -306,8 +306,8 @@ fn draw_wave(canvas: &mut Canvas, art: &Art, world: &World, top: f32, me: usize)
     let line: f32 = if world.rules().is_empty() { 0.0 } else { 24.0 };
     if let Some(event) = world.event.name() {
         let quarry: bool = world.enemies.iter().any(|e: &Enemy| e.quarry);
-        let words: String = match (world.event, &world.beacon) {
-            (WaveEvent::Hunt, _) if quarry => format!("{event} - {:.0}", world.hunt_timer.max(0.0).ceil()),
+        let words: String = match (world.event, &world.objective.beacon) {
+            (WaveEvent::Hunt, _) if quarry => format!("{event} - {:.0}", world.objective.hunt_timer.max(0.0).ceil()),
             (WaveEvent::Escort, Some(b)) => format!("{event} - BEACON {:.0}%", 100.0 * b.health.max(0.0) / b.max),
             _ => event.to_string(),
         };
@@ -553,7 +553,7 @@ pub fn draw_markers(canvas: &mut Canvas, world: &World, bounds: Bounds, view: Ca
     for quarry in world.enemies.iter().filter(|e: &&Enemy| e.quarry) {
         targets.push((quarry.pos, GOLD, 16.0));
     }
-    if let Some(beacon) = &world.beacon {
+    if let Some(beacon) = &world.objective.beacon {
         targets.push((beacon.pos, (120, 220, 255), 16.0));
     }
 

@@ -85,7 +85,7 @@ fn the_game_is_won_only_by_clearing_the_final_wave() {
     for (wave, won) in [(FINAL_WAVE - 1, false), (FINAL_WAVE, true), (FINAL_WAVE + 1, false)] {
         let mut world: World = World::new(1, Ship::Vanguard, wave);
         assert!(!world.victorious());
-        world.queue.clear();
+        world.arrivals.queue.clear();
         for _ in 0..240 {
             world.step(DT, &PlayerInput::default());
         }
@@ -151,7 +151,7 @@ fn a_bounty_runs_pays_out_when_caught_and_gets_away_when_not() {
             .iter()
             .any(|p: &Pickup| matches!(p.kind, PickupKind::Weapon(_)))
     );
-    assert_eq!(world.hunt_timer, 0.0);
+    assert_eq!(world.objective.hunt_timer, 0.0);
 
     let mut world: World = eventful(WaveEvent::Hunt);
     for _ in 0..((HUNT_TIME + 1.0) / DT) as usize {
@@ -163,23 +163,23 @@ fn a_bounty_runs_pays_out_when_caught_and_gets_away_when_not() {
 #[test]
 fn a_beacon_wears_down_falls_or_pays_off_if_it_stands() {
     let mut world: World = eventful(WaveEvent::Escort);
-    let pos: Vec2 = world.beacon.as_ref().expect("no beacon").pos;
-    let full: f32 = world.beacon.as_ref().unwrap().health;
+    let pos: Vec2 = world.objective.beacon.as_ref().expect("no beacon").pos;
+    let full: f32 = world.objective.beacon.as_ref().unwrap().health;
     add_enemy(&mut world, EnemyKind::Behemoth, pos);
     for _ in 0..30 {
         world.enemies[0].pos = pos;
         world.step(DT, &PlayerInput::default());
     }
-    assert!(world.beacon.as_ref().unwrap().health < full);
-    world.beacon.as_mut().unwrap().health = 0.1;
+    assert!(world.objective.beacon.as_ref().unwrap().health < full);
+    world.objective.beacon.as_mut().unwrap().health = 0.1;
     world.enemies[0].pos = pos;
     world.step(DT, &PlayerInput::default());
-    assert!(world.beacon.is_none());
+    assert!(world.objective.beacon.is_none());
 
     let mut world: World = eventful(WaveEvent::Escort);
     let score: u32 = world.score;
     world.step(DT, &PlayerInput::default());
-    assert!(world.beacon.is_none() && world.score >= score + BEACON_BONUS);
+    assert!(world.objective.beacon.is_none() && world.score >= score + BEACON_BONUS);
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn no_single_hit_takes_too_much() {
 fn reinforcements_never_crowd_the_map_past_its_limit() {
     let mut world: World = empty_world();
     world.start_wave(20);
-    world.queue.clear();
+    world.arrivals.queue.clear();
     add_enemy(&mut world, EnemyKind::Warden, center() + Vec2::X * 400.0);
     while world.enemies.len() < world.max_alive() - 1 {
         let x: f32 = 100.0 + 60.0 * world.enemies.len() as f32;

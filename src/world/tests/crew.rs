@@ -127,7 +127,7 @@ fn every_wreck_is_back_for_the_next_wave() {
 fn each_ship_beyond_the_first_makes_a_wave_bigger_and_tougher() {
     let lone: World = World::new(3, Ship::Vanguard, 4);
     let mut pair: World = World::crew(3, &[Ship::Vanguard, Ship::Bulwark], 4);
-    assert!(pair.queue.len() > lone.queue.len());
+    assert!(pair.arrivals.queue.len() > lone.arrivals.queue.len());
 
     let mut solo: World = World::new(3, Ship::Vanguard, 4);
     for world in [&mut solo, &mut pair] {

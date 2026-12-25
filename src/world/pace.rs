@@ -402,7 +402,7 @@ pub(crate) mod tests {
                 pos:   center(),
                 timer: ASTEROID_WARNING,
             }),
-            Danger::Mine => world.mines.push(center()),
+            Danger::Mine => world.perils.mines.push(center()),
             Danger::Struck(strike) => world.hazards.push(hazard(strike)),
             Danger::Blown => world.blasts.push(Blast {
                 pos:           center() + Vec2::X * 40.0,
@@ -416,13 +416,13 @@ pub(crate) mod tests {
                 heavy:         false,
             }),
             Danger::Slammed => world.land_move(0, center(), Attack::Slam),
-            Danger::Canister => world.shells.push(Shell {
+            Danger::Canister => world.fallout.shells.push(Shell {
                 from:   center() + Vec2::X * 150.0,
                 to:     center(),
                 left:   SHELL_FLIGHT,
                 flight: SHELL_FLIGHT,
             }),
-            Danger::Gas => world.clouds.push(Cloud {
+            Danger::Gas => world.fallout.clouds.push(Cloud {
                 pos:    center(),
                 radius: CLOUD_RADIUS,
                 life:   CLOUD_LIFE,
@@ -434,8 +434,8 @@ pub(crate) mod tests {
                 (cast.active, cast.left) = (true, 3.0);
                 world.enemies.last_mut().unwrap().cast = Some(cast);
             }
-            Danger::Fire => world.sweeps.push((center() + Vec2::X * 500.0, 100.0)),
-            Danger::Hole => world.hole = Some(center()),
+            Danger::Fire => world.fallout.sweeps.push((center() + Vec2::X * 500.0, 100.0)),
+            Danger::Hole => world.perils.hole = Some(center()),
         }
 
         let lost: f32 = world.players[0].loadout.max_health() - world.players[0].health;

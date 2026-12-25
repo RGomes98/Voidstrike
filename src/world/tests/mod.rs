@@ -23,7 +23,7 @@ pub fn empty_world() -> World {
 
 pub fn world_with(ship: Ship) -> World {
     let mut world: World = World::new(1, ship, 1);
-    world.queue.clear();
+    world.arrivals.queue.clear();
     world.arena = Arena::with_walls(&[(4, 3), (5, 3), (4, 4), (5, 4)]);
     world.flow = FlowField::new(&world.arena, world.players[0].pos);
     world
@@ -87,7 +87,7 @@ fn assert_sane(world: &World) {
 
 fn crew_of_two() -> World {
     let mut world: World = World::crew(1, &[Ship::Vanguard, Ship::Phantom], 1);
-    world.queue.clear();
+    world.arrivals.queue.clear();
     world.arena = Arena::open();
     world.players[0].pos = center() - Vec2::X * 600.0;
     world.players[1].pos = center() + Vec2::X * 600.0;

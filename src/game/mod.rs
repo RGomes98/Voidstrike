@@ -651,7 +651,7 @@ impl Voidstrike {
         if let Some(way) = chosen {
             let route: Sector = routes[way].clone();
             self.sound(ctx, Sfx::Warp, 0.8);
-            self.world.crossing = Some(self.world.voyage.is_none() && !route.stopover);
+            self.world.crossroads.crossing = Some(self.world.voyage.is_none() && !route.stopover);
             if !route.stopover {
                 self.world.embark(route.clone());
             }
@@ -721,9 +721,9 @@ impl Voidstrike {
             return Phase::between_waves();
         }
 
-        self.world.relic_due =
+        self.world.crossroads.relic_due =
             self.world.risk_wave || (self.world.event == WaveEvent::Boss && self.world.roll_boss_relic());
-        if self.world.relic_due {
+        if self.world.crossroads.relic_due {
             self.world.make_up_for_relics();
             self.share_loadouts(ctx);
         }
@@ -754,7 +754,7 @@ impl Voidstrike {
             }
             self.play_card(table.cards[index]);
             self.pick_card(ctx, index);
-            if std::mem::take(&mut self.world.relic_due) {
+            if std::mem::take(&mut self.world.crossroads.relic_due) {
                 self.sound(ctx, Sfx::Reveal, 0.7);
                 return Phase::relics(self.world.relics_for(self.me));
             }
@@ -951,9 +951,9 @@ impl Voidstrike {
         use crate::run::stop::Stop;
         match stop {
             Some(Stop::Workshop) => self.world.rework(),
-            Some(Stop::Risk) => self.world.risky = true,
+            Some(Stop::Risk) => self.world.crossroads.risky = true,
             Some(Stop::Merchant) => {
-                self.world.relic_due = false;
+                self.world.crossroads.relic_due = false;
                 self.open_shops(ctx);
                 self.sound(ctx, Sfx::Deal, 0.6);
                 return Phase::shop(self.world.wares(self.me));
@@ -974,7 +974,7 @@ impl Voidstrike {
     /// Starts the next wave on the way chosen: beyond known space with its
     /// overture, into a new sector with its briefing, or straight on.
     fn depart(&mut self, ctx: &mut dyn GameContext<Action>) -> Phase {
-        let leaving: bool = self.world.crossing.unwrap_or(false);
+        let leaving: bool = self.world.crossroads.crossing.unwrap_or(false);
         let beyond: bool = self.world.voyage.is_some();
         self.next_wave(ctx);
         match () {
@@ -987,7 +987,7 @@ impl Voidstrike {
     /// Goes on from the upgrades to the next wave, or to the ways out of the
     /// sector first, on the game running the run.
     fn onward(&mut self, ctx: &mut dyn GameContext<Action>) -> Phase {
-        if self.world.crossing.is_some() {
+        if self.world.crossroads.crossing.is_some() {
             return self.depart(ctx);
         }
         if self.world.at_crossroads() {

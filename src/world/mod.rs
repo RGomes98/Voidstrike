@@ -14,7 +14,9 @@ use crate::{
         WEAPON_PICKUP_INTERVAL, WEAPON_PICKUP_LIFE, WORST_HIT, distance_to_segment, from_angle, squares_overlap,
     },
     foes::{
-        boss::{self, Attack, CLOUD_HIT, CLOUD_LIFE, CLOUD_RADIUS, Cast, Cloud, SHELL_FLIGHT, Shell, ZONE_RADIUS},
+        boss::{
+            self, Attack, CLOUD_HIT, CLOUD_LIFE, CLOUD_RADIUS, Cast, Cloud, Fallout, SHELL_FLIGHT, Shell, ZONE_RADIUS,
+        },
         enemy::{ELITE_SCORE, Enemy, Intent, MAX_EGGS, Mode, SEGMENT_SIZE},
         kind::{EnemyKind, EnemyStats, Guard},
         wave::{WaveEvent, elite_chance, ferocity, plan_wave, toughness},
@@ -795,25 +797,67 @@ impl RunMode {
     }
 }
 
+/// What a sector's rules, and now and then a boss, put on the map: the `mines`, how
+/// long until another shows up and until lightning strikes again, and where the
+/// black `hole` is, if there is one.
+#[derive(Default)]
+pub struct Perils {
+    pub mines:       Vec<Vec2>,
+    pub hole:        Option<Vec2>,
+    pub mine_timer:  f32,
+    pub storm_timer: f32,
+}
+
+/// What there is to do in a wave besides fighting, if its event asks for it: the
+/// `beacon` to keep standing, and how long until a bounty gets away.
+#[derive(Default)]
+pub struct Objective {
+    pub beacon:     Option<Beacon>,
+    pub hunt_timer: f32,
+}
+
+/// What is still to come in a wave: the enemies of the `queue`, the next one last,
+/// and how long until that one, another asteroid and another weapon.
+pub struct Arrivals {
+    pub queue:          Vec<EnemyKind>,
+    pub spawn_timer:    f32,
+    pub asteroid_timer: f32,
+    pub weapon_timer:   f32,
+}
+
+/// What is settled between two waves. `crossing` is set once a way on is chosen,
+/// until the next wave: whether it leaves known space. A `risky` way brings a boss
+/// into the next wave, [`World::risk_wave`], which pays a relic, as `relic_due` says
+/// one is. A boss pays one only now and then; `boss_relic` says whether it did, until
+/// the next wave, so that the way on does not offer another at an altar.
+#[derive(Default)]
+pub struct Crossroads {
+    pub crossing:   Option<bool>,
+    pub risky:      bool,
+    pub relic_due:  bool,
+    pub boss_relic: bool,
+}
+
+/// The kills in a row, how long until they no longer count unless there is another,
+/// and the most there were in the run.
+#[derive(Default)]
+pub struct Streak {
+    pub(crate) kills: u32,
+    pub(crate) timer: f32,
+    pub best:         u32,
+}
+
 /// One run: the whole simulation, with no knowledge of windows, input devices
 /// or audio. The game feeds it a [`PlayerInput`] and reads back state and cues.
 ///
-/// `voyage` is set beyond known space, as may be `hole`, where a black hole is, and
-/// `guard`, another boss's way of guarding itself for the boss of the wave.
-/// `crossing` is set once a way on is chosen, until the next wave: whether it
-/// leaves known space. A `risky` way brings a boss into the next wave, the
-/// `risk_wave`, which pays a relic, as `relic_due` says one is. A boss pays one
-/// only now and then; `boss_relic` says whether it did, until the next wave, so
-/// that the way on does not offer another at an altar.
-/// `clouds` and `zones` are what bosses' moves leave around: smog that hurts,
-/// and the safe spots from a cataclysm; `sweeps` are the walls of fire a
-/// cataclysm sends out, where from and how far they reached; `shells` the
-/// canisters of poison bosses lob, each a cloud once it lands. `husks` are bosses dealt their last
-/// blow, blowing up on their way out. `hurled` are the enemies a shield sent flying
-/// into the others: which, for how long yet, and by whose ship. `wings` are the
-/// copies that fly beside a ship for a while and fire along with it, `devices` what
-/// abilities set up, and `echoes` the shots about to fire again, and when. `late` is
-/// what blew up where time runs slow and has yet to open up, and when it will.
+/// `voyage` is set beyond known space, as may be `guard`, another boss's way of
+/// guarding itself for the boss of the wave. `risk_wave` is whether a risky way brought
+/// a boss into it. `husks` are bosses dealt their last blow, blowing up on their way
+/// out. `hurled` are the enemies a shield sent flying into the others: which, for how
+/// long yet, and by whose ship. `wings` are the copies that fly beside a ship for a
+/// while and fire along with it, `devices` what abilities set up, and `echoes` the shots
+/// about to fire again, and when. `late` is what blew up where time runs slow and has
+/// yet to open up, and when it will.
 pub struct World {
     pub arena:               Arena,
     pub players:             Vec<Player>,
@@ -834,26 +878,18 @@ pub struct World {
     pub(crate) wire_clock:   f32,
     pub(crate) mirror_clock: f32,
     pub hazards:             Vec<Hazard>,
-    pub mines:               Vec<Vec2>,
-    pub hole:                Option<Vec2>,
+    pub perils:              Perils,
     pub guard:               Option<Guard>,
     pub voyage:              Option<Voyage>,
     pub husks:               Vec<Enemy>,
-    pub clouds:              Vec<Cloud>,
-    pub zones:               Vec<Vec2>,
-    pub sweeps:              Vec<(Vec2, f32)>,
-    pub shells:              Vec<Shell>,
+    pub fallout:             Fallout,
     pub revivals:            Vec<Revival>,
-    pub beacon:              Option<Beacon>,
+    pub objective:           Objective,
     pub embers:              Vec<(Vec2, f32, usize)>,
     pub hurled:              Vec<(u32, f32, usize)>,
     pub combos:              Vec<crate::ships::combo::Combo>,
-    pub hunt_timer:          f32,
-    pub crossing:            Option<bool>,
-    pub risky:               bool,
+    pub crossroads:          Crossroads,
     pub risk_wave:           bool,
-    pub relic_due:           bool,
-    pub boss_relic:          bool,
     pub fx:                  Effects,
     pub cues:                Vec<Cue>,
     pub rng:                 Rng,
@@ -864,19 +900,12 @@ pub struct World {
     pub wave_time:           f32,
     pub demo:                bool,
     pub(crate) flow:         FlowField,
-    pub queue:               Vec<EnemyKind>,
-    pub(crate) combo:        u32,
-    pub(crate) combo_timer:  f32,
-    pub best_combo:          u32,
+    pub arrivals:            Arrivals,
+    pub streak:              Streak,
     pub(crate) freeze:       f32,
-    pub spawn_timer:         f32,
-    pub asteroid_timer:      f32,
     pub(crate) clear_timer:  f32,
     pub(crate) arena_seed:   u64,
-    pub weapon_timer:        f32,
     pub trail_timer:         f32,
-    pub mine_timer:          f32,
-    pub storm_timer:         f32,
     pub next_id:             u32,
 }
 
@@ -940,23 +969,15 @@ impl World {
             wire_clock: 0.0,
             mirror_clock: 0.0,
             hazards: Vec::new(),
-            mines: Vec::new(),
-            hole: None,
+            perils: Perils::default(),
             guard: None,
             voyage: None,
             husks: Vec::new(),
-            clouds: Vec::new(),
-            zones: Vec::new(),
-            sweeps: Vec::new(),
-            shells: Vec::new(),
+            fallout: Fallout::default(),
             revivals: Vec::new(),
-            beacon: None,
-            hunt_timer: 0.0,
-            crossing: None,
-            risky: false,
+            objective: Objective::default(),
+            crossroads: Crossroads::default(),
             risk_wave: false,
-            relic_due: false,
-            boss_relic: false,
             embers: Vec::new(),
             hurled: Vec::new(),
             combos: Vec::new(),
@@ -970,19 +991,17 @@ impl World {
             wave_time: 0.0,
             demo: false,
             flow,
-            queue: Vec::new(),
-            combo: 0,
-            combo_timer: 0.0,
-            best_combo: 0,
+            arrivals: Arrivals {
+                queue:          Vec::new(),
+                spawn_timer:    0.0,
+                asteroid_timer: 0.0,
+                weapon_timer:   FIRST_WEAPON_PICKUP,
+            },
+            streak: Streak::default(),
             freeze: 0.0,
-            spawn_timer: 0.0,
-            asteroid_timer: 0.0,
             clear_timer: 0.0,
             arena_seed: 0,
-            weapon_timer: FIRST_WEAPON_PICKUP,
             trail_timer: 0.0,
-            mine_timer: 0.0,
-            storm_timer: 0.0,
             next_id: 0,
         }
     }
@@ -1004,7 +1023,7 @@ impl World {
         }));
         world.start_wave(1);
         world.event = WaveEvent::None;
-        world.queue.clear();
+        world.arrivals.queue.clear();
         world.guard = None;
         world
     }
@@ -1056,12 +1075,12 @@ impl World {
 
     /// The score multiplier the current combo has earned.
     pub fn multiplier(&self) -> u32 {
-        (1 + self.combo / COMBO_KILLS_PER_STEP).min(COMBO_MAX)
+        (1 + self.streak.kills / COMBO_KILLS_PER_STEP).min(COMBO_MAX)
     }
 
     /// How much of the time to keep the combo going is left, from 0 to 1.
     pub fn combo_left(&self) -> f32 {
-        (self.combo_timer / COMBO_WINDOW).clamp(0.0, 1.0)
+        (self.streak.timer / COMBO_WINDOW).clamp(0.0, 1.0)
     }
 
     /// Inputs that play the game passably by themselves: circle around, closing
@@ -1144,9 +1163,9 @@ impl World {
         self.time += dt;
         self.wave_time += dt;
         self.trail_timer -= dt;
-        self.combo_timer -= dt;
-        if self.combo_timer <= 0.0 {
-            self.combo = 0;
+        self.streak.timer -= dt;
+        if self.streak.timer <= 0.0 {
+            self.streak.kills = 0;
         }
 
         let trail_due: bool = self.trail_timer <= 0.0;
@@ -1197,7 +1216,7 @@ impl World {
         self.resolve_deaths();
         self.step_husks(dt);
 
-        let done: bool = self.queue.is_empty()
+        let done: bool = self.arrivals.queue.is_empty()
             && self.portals.is_empty()
             && self.enemies.is_empty()
             && self.husks.is_empty()
