@@ -172,10 +172,11 @@ const FLASH_LIFE: f32 = 0.06;
 
 /// The most of each kind of effect there can be at once, the oldest giving way:
 /// enough for a screen full of explosions, few enough for a phone to keep up.
-const MOST_PARTICLES: usize = 1600;
+pub const MOST_PARTICLES: usize = 1600;
 const MOST_DEBRIS: usize = 160;
 const MOST_SMOKE: usize = 140;
 const MOST_WAVES: usize = 24;
+const MOST_OTHERS: usize = 400;
 
 /// The color of the hour marks of a dial.
 const DIAL_GOLD: Rgb = (255, 206, 96);
@@ -606,6 +607,7 @@ impl Effects {
                 Fx::Shatter { pos, radius, color } => self.spawn_shatter(at(pos), radius, color),
                 Fx::Spray { pos, back, color, seed } => self.spawn_spray(at(pos), at(back), color, seed),
             }
+            self.trim();
         }
     }
 
@@ -1197,7 +1199,6 @@ impl Effects {
             p.life -= dt;
         }
         self.particles.retain(|p: &Particle| p.life > 0.0);
-        cap(&mut self.particles, MOST_PARTICLES);
 
         for d in &mut self.debris {
             let dt: f32 = slowed(d.keeps, d.pos);
@@ -1206,7 +1207,6 @@ impl Effects {
             d.life -= dt;
         }
         self.debris.retain(|d: &Debris| d.life > 0.0);
-        cap(&mut self.debris, MOST_DEBRIS);
 
         for shard in &mut self.shards {
             let dt: f32 = slowed(shard.keeps, shard.pos);
@@ -1216,7 +1216,6 @@ impl Effects {
             shard.life -= dt;
         }
         self.shards.retain(|s: &Shard| s.life > 0.0);
-        cap(&mut self.shards, MOST_DEBRIS);
 
         for puff in &mut self.smoke {
             let dt: f32 = slowed(puff.keeps, puff.pos);
@@ -1226,7 +1225,6 @@ impl Effects {
             puff.life -= dt;
         }
         self.smoke.retain(|s: &Smoke| s.life > 0.0);
-        cap(&mut self.smoke, MOST_SMOKE);
 
         for flash in &mut self.flashes {
             let dt: f32 = slowed(flash.keeps, flash.pos);
@@ -1255,7 +1253,6 @@ impl Effects {
             wave.life -= dt;
         }
         self.waves.retain(|w: &Wave| w.life > 0.0);
-        cap(&mut self.waves, MOST_WAVES);
 
         for strike in &mut self.strikes {
             strike.life -= dt;
@@ -1266,20 +1263,17 @@ impl Effects {
             parry.life -= dt;
         }
         self.parries.retain(|p: &Parry| p.life > 0.0);
-        cap(&mut self.parries, MOST_PARRIES);
 
         for swallow in &mut self.swallows {
             swallow.life -= dt;
         }
         self.swallows.retain(|s: &Swallow| s.life > 0.0);
-        cap(&mut self.swallows, MOST_SWALLOWS);
 
         for scar in &mut self.scars {
             let dt: f32 = slowed(scar.keeps, scar.from.lerp(scar.to, 0.5));
             scar.life -= dt;
         }
         self.scars.retain(|s: &Scar| s.life > 0.0);
-        cap(&mut self.scars, MOST_SCARS);
 
         for popup in &mut self.popups {
             popup.pos.y -= 45.0 * dt;
@@ -1293,7 +1287,27 @@ impl Effects {
         }
         self.let_numbers_rise(dt);
         self.numbers.retain(|n: &Number| n.life > 0.0);
+        self.trim();
+    }
+
+    /// Lets go of the oldest of whatever there is too much of. Done as another game's
+    /// effects come in too, as nothing else would while no time goes by here.
+    fn trim(&mut self) {
+        cap(&mut self.particles, MOST_PARTICLES);
+        cap(&mut self.debris, MOST_DEBRIS);
+        cap(&mut self.shards, MOST_DEBRIS);
+        cap(&mut self.smoke, MOST_SMOKE);
+        cap(&mut self.waves, MOST_WAVES);
+        cap(&mut self.parries, MOST_PARRIES);
+        cap(&mut self.swallows, MOST_SWALLOWS);
+        cap(&mut self.scars, MOST_SCARS);
         cap(&mut self.numbers, MOST_NUMBERS);
+        cap(&mut self.flashes, MOST_OTHERS);
+        cap(&mut self.rings, MOST_OTHERS);
+        cap(&mut self.beams, MOST_OTHERS);
+        cap(&mut self.strikes, MOST_OTHERS);
+        cap(&mut self.popups, MOST_OTHERS);
+        cap(&mut self.lines, MOST_OTHERS);
     }
 
     /// The current frame's shake displacement in arena units, oscillating with `time`.
@@ -1737,6 +1751,36 @@ mod tests {
             guest.update(0.001, &Paces::default());
         }
         assert!(guest.waves.len() <= MOST_WAVES && guest.debris.len() <= MOST_DEBRIS);
+    }
+
+    #[test]
+    fn effects_from_another_game_never_pile_up_while_no_time_goes_by() {
+        let mut guest: Effects = Effects::new();
+        let (pos, color): ([f32; 2], Rgb) = ([0.0; 2], (255, 255, 255));
+        for _ in 0..MOST_OTHERS {
+            guest.replay(vec![
+                Fx::Ring {
+                    pos,
+                    radius: 100.0,
+                    color,
+                },
+                Fx::Strike { pos, color },
+                Fx::Explosion {
+                    pos,
+                    size: Size::Huge,
+                    burn: Burn::Fire,
+                    color,
+                    seed: 1.0,
+                },
+                Fx::Ring {
+                    pos,
+                    radius: 100.0,
+                    color,
+                },
+            ]);
+        }
+        assert_eq!(guest.rings.len(), MOST_OTHERS);
+        assert!(guest.particle_count() <= MOST_PARTICLES && guest.smoke.len() <= MOST_SMOKE);
     }
 
     #[test]
