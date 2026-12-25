@@ -8,8 +8,22 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  check:
+    name: Check the Version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Compare the Tag, Cargo.toml and the Changelog
+        run: bash .github/changelog.sh notes
+
   linux:
     name: Build for Linux
+    needs: check
     runs-on: ubuntu-latest
     # Built against AlmaLinux 8's glibc 2.28, so the binary also runs on older distributions.
     container: almalinux:8
@@ -52,6 +66,7 @@ jobs:
 
   windows:
     name: Build for Windows
+    needs: check
     runs-on: windows-latest
 
     steps:
@@ -79,6 +94,7 @@ jobs:
 
   macos:
     name: Build for macOS (${{ matrix.arch }})
+    needs: check
     runs-on: macos-latest
     strategy:
       matrix:
@@ -113,6 +129,7 @@ jobs:
 
   android:
     name: Build for Android
+    needs: check
     runs-on: ubuntu-latest
 
     steps:
@@ -174,9 +191,7 @@ jobs:
 
       # The notes are this version's section of CHANGELOG.md, which has to have one.
       - name: Take the Notes From the Changelog
-        run: |
-          awk -v v="${GITHUB_REF_NAME#v}" '/^## \[/ { on = index($0, "[" v "]") > 0; next } /^\[[0-9.]+\]: / { on = 0 } on' CHANGELOG.md > notes.md
-          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
+        run: bash .github/changelog.sh notes > notes.md
 
       - name: Create the Release
         run: gh release create "$GITHUB_REF_NAME" voidstrike-* --repo "$GITHUB_REPOSITORY" --title "Voidstrike $GITHUB_REF_NAME" --notes-file notes.md
