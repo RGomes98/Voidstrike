@@ -47,6 +47,13 @@ pub fn add_enemy(world: &mut World, kind: EnemyKind, pos: Vec2) {
     world.spawn(kind, pos);
 }
 
+pub fn fly(world: &mut World, steps: usize) {
+    for _ in 0..steps {
+        world.step_combat(DT, false);
+        world.resolve_deaths();
+    }
+}
+
 fn reward(world: &mut World, likes: impl Fn(&Card) -> bool) {
     if world.earns_cards() {
         let cards: Vec<Card> = world.deal(0);
